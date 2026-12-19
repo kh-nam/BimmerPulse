@@ -1,5 +1,6 @@
 package com.bimmerpulse.data.probe
 
+import com.bimmerpulse.data.session.ObdSession
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
 import com.bimmerpulse.domain.model.ConnectionState
 import com.bimmerpulse.domain.repository.BluetoothDataSource
@@ -50,7 +51,7 @@ class DidScannerTest {
             }
         }
 
-        val result = DidScanner(ecu, requestDelayMs = 0).scan(0x1001..0x1006)
+        val result = DidScanner(ObdSession(ecu), requestDelayMs = 0).scan(0x1001..0x1006)
 
         assertEquals(listOf(FoundDid("1003", listOf(0x50, 0x1F))), result.found)
         assertEquals(6, result.scanned)
@@ -63,7 +64,7 @@ class DidScannerTest {
         val ecu = FakeEcu(backgroundScope) { "NO DATA\r\r>" }
         val progress = mutableListOf<DidScanProgress>()
 
-        DidScanner(ecu, requestDelayMs = 0).scan(0x2000..0x2003) { progress.add(it) }
+        DidScanner(ObdSession(ecu), requestDelayMs = 0).scan(0x2000..0x2003) { progress.add(it) }
 
         assertEquals(listOf(1, 2, 3, 4), progress.map { it.scanned })
         assertEquals(4, progress.last().total)
@@ -74,7 +75,7 @@ class DidScannerTest {
     fun aborts_when_the_adapter_never_answers() = runTest {
         val ecu = FakeEcu(backgroundScope) { null }
 
-        val result = DidScanner(ecu, requestDelayMs = 0, maxConsecutiveTimeouts = 5).scan(0x0000..0x00FF)
+        val result = DidScanner(ObdSession(ecu), requestDelayMs = 0, maxConsecutiveTimeouts = 5).scan(0x0000..0x00FF)
 
         assertEquals(DidScanOutcome.ADAPTER_UNRESPONSIVE, result.outcome)
         assertEquals(5, result.scanned)
@@ -86,7 +87,7 @@ class DidScannerTest {
         // Every other DID is silent; the counter resets on each answer.
         val ecu = FakeEcu(backgroundScope) { cmd -> if (cmd.takeLast(1).toInt(16) % 2 == 0) null else "NO DATA\r\r>" }
 
-        val result = DidScanner(ecu, requestDelayMs = 0, maxConsecutiveTimeouts = 2).scan(0x3000..0x300F)
+        val result = DidScanner(ObdSession(ecu), requestDelayMs = 0, maxConsecutiveTimeouts = 2).scan(0x3000..0x300F)
 
         assertEquals(DidScanOutcome.COMPLETED, result.outcome)
         assertEquals(16, result.scanned)
@@ -95,7 +96,7 @@ class DidScannerTest {
     @Test
     fun cancelling_stops_the_scan() = runTest {
         val ecu = FakeEcu(backgroundScope) { "NO DATA\r\r>" }
-        val job = launch { DidScanner(ecu, requestDelayMs = 100).scan(0x0000..0xFFFF) }
+        val job = launch { DidScanner(ObdSession(ecu), requestDelayMs = 100).scan(0x0000..0xFFFF) }
 
         advanceTimeBy(1_000)
         job.cancel()
@@ -110,7 +111,7 @@ class DidScannerTest {
     fun rejects_ranges_outside_16_bit() = runTest {
         val ecu = FakeEcu(backgroundScope) { null }
         try {
-            DidScanner(ecu).scan(0xFFF0..0x10000)
+            DidScanner(ObdSession(ecu)).scan(0xFFF0..0x10000)
             fail("expected IllegalArgumentException")
         } catch (_: IllegalArgumentException) {
         }

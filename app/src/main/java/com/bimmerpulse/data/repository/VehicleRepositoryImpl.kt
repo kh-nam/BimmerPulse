@@ -1,6 +1,7 @@
 package com.bimmerpulse.data.repository
 
 import com.bimmerpulse.data.parser.ObdProtocolParser
+import com.bimmerpulse.data.session.ObdSession
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
 import com.bimmerpulse.domain.model.ConnectionState
 import com.bimmerpulse.domain.model.ObdCommand
@@ -8,7 +9,6 @@ import com.bimmerpulse.domain.model.ObdParseResult
 import com.bimmerpulse.domain.model.SensorMetrics
 import com.bimmerpulse.domain.model.StopReason
 import com.bimmerpulse.domain.model.VehicleMetricsEvent
-import com.bimmerpulse.domain.repository.BluetoothDataSource
 import com.bimmerpulse.domain.repository.VehicleRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -23,10 +23,10 @@ import kotlinx.coroutines.flow.flow
  *   vehicle stopped answering (e.g. ignition off) and polling stops (N-2).
  * - If the Bluetooth link drops, it reconnects up to [maxReconnectAttempts] times (N-2).
  *
- * Commands must reach the adapter through a read-only (whitelisted) [dataSource].
+ * All commands go through the shared [session]: serialized, echo matched, read-only.
  */
 class VehicleRepositoryImpl(
-    private val dataSource: BluetoothDataSource,
+    private val session: ObdSession,
     private val pollIntervalMs: Long = 100,
     private val queryTimeoutMs: Long = 1_000,
     private val initTimeoutMs: Long = 3_000,
@@ -35,6 +35,8 @@ class VehicleRepositoryImpl(
     private val reconnectDelayMs: Long = 1_000,
     private val clock: () -> Long = System::currentTimeMillis
 ) : VehicleRepository {
+
+    private val dataSource get() = session.source
 
     override fun observeMetrics(): Flow<VehicleMetricsEvent> = flow {
         var device = connectedDevice() ?: run {
@@ -100,10 +102,10 @@ class VehicleRepositoryImpl(
     }
 
     private suspend fun query(command: String, timeoutMs: Long): String? =
-        dataSource.queryResponse(command, timeoutMs)
+        session.query(command, timeoutMs)
 
     private companion object {
-        val INIT_COMMANDS = listOf("ATZ", "ATE0", "ATL0", "ATH0", "ATSP0")
+        val INIT_COMMANDS = listOf("ATZ", "ATE1", "ATL0", "ATH0", "ATSP0")
         val POLLED_COMMANDS = ObdCommand.entries
     }
 }

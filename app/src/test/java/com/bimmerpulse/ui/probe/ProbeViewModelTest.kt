@@ -2,6 +2,7 @@ package com.bimmerpulse.ui.probe
 
 import com.bimmerpulse.data.datasource.ReadOnlyBluetoothDataSource
 import com.bimmerpulse.data.logging.ObdSessionLogger
+import com.bimmerpulse.data.session.ObdSession
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
 import com.bimmerpulse.domain.model.ConnectionState
 import com.bimmerpulse.domain.repository.BluetoothDataSource
@@ -60,8 +61,8 @@ class ProbeViewModelTest {
         Dispatchers.setMain(dispatcher)
         adapter = FakeAdapter { "OK\r\r>" }
         logger = ObdSessionLogger(File(tmp.root, "logs"))
-        val guarded = ReadOnlyBluetoothDataSource(adapter)
-        viewModel = ProbeViewModel(sourceProvider = { guarded }, logger = logger)
+        val session = ObdSession(ReadOnlyBluetoothDataSource(adapter))
+        viewModel = ProbeViewModel(sessionProvider = { session }, logger = logger)
     }
 
     @After
@@ -119,7 +120,7 @@ class ProbeViewModelTest {
         viewModel.readSupportedPids()
 
         assertEquals(
-            listOf("ATZ", "ATE0", "ATL0", "ATH0", "ATSP0", "0100", "0120", "0140", "0160"),
+            listOf("ATZ", "ATE1", "ATL0", "ATH0", "ATSP0", "0100", "0120", "0140", "0160"),
             adapter.sent
         )
     }

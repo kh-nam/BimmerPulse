@@ -23,6 +23,7 @@ import com.bimmerpulse.data.datasource.LoggingBluetoothDataSource
 import com.bimmerpulse.data.datasource.MockBluetoothDataSourceImpl
 import com.bimmerpulse.data.datasource.ReadOnlyBluetoothDataSource
 import com.bimmerpulse.data.datasource.RealBluetoothDataSourceImpl
+import com.bimmerpulse.data.session.ObdSession
 import com.bimmerpulse.ui.connection.ConnectionScreen
 import com.bimmerpulse.ui.connection.ConnectionViewModel
 import com.bimmerpulse.ui.probe.ProbeScreen
@@ -37,13 +38,17 @@ class MainActivity : ComponentActivity() {
             val connectionViewModel: ConnectionViewModel = viewModel(
                 factory = viewModelFactory {
                     initializer {
-                        // Chain: ReadOnly (whitelist) -> Logging (TX/RX file) -> transport.
+                        // Chain: Session (serialize, echo match) -> ReadOnly (whitelist) -> Logging (file) -> transport.
                         ConnectionViewModel(
-                            realDataSource = ReadOnlyBluetoothDataSource(
-                                LoggingBluetoothDataSource(RealBluetoothDataSourceImpl(AndroidBluetoothTransport(applicationContext)), logger, "real")
+                            realSession = ObdSession(
+                                ReadOnlyBluetoothDataSource(
+                                    LoggingBluetoothDataSource(RealBluetoothDataSourceImpl(AndroidBluetoothTransport(applicationContext)), logger, "real")
+                                )
                             ),
-                            mockDataSource = ReadOnlyBluetoothDataSource(
-                                LoggingBluetoothDataSource(MockBluetoothDataSourceImpl(), logger, "mock")
+                            mockSession = ObdSession(
+                                ReadOnlyBluetoothDataSource(
+                                    LoggingBluetoothDataSource(MockBluetoothDataSourceImpl(), logger, "mock")
+                                )
                             )
                         )
                     }
@@ -53,7 +58,7 @@ class MainActivity : ComponentActivity() {
                 factory = viewModelFactory {
                     initializer {
                         ProbeViewModel(
-                            sourceProvider = { connectionViewModel.currentDataSource },
+                            sessionProvider = { connectionViewModel.currentSession },
                             logger = logger
                         )
                     }

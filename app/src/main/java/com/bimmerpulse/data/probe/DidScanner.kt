@@ -1,9 +1,8 @@
 package com.bimmerpulse.data.probe
 
 import com.bimmerpulse.data.parser.ObdProtocolParser
-import com.bimmerpulse.data.repository.queryResponse
+import com.bimmerpulse.data.session.ObdSession
 import com.bimmerpulse.domain.model.ObdParseResult
-import com.bimmerpulse.domain.repository.BluetoothDataSource
 import kotlinx.coroutines.delay
 
 data class FoundDid(val did: String, val data: List<Int>) {
@@ -22,7 +21,7 @@ data class DidScanResult(val found: List<FoundDid>, val scanned: Int, val outcom
  * Cancel the coroutine to stop. Gives up if the adapter stops answering entirely.
  */
 class DidScanner(
-    private val dataSource: BluetoothDataSource,
+    private val session: ObdSession,
     private val requestDelayMs: Long = 20,
     private val timeoutMs: Long = 1_000,
     private val maxConsecutiveTimeouts: Int = 20
@@ -37,7 +36,7 @@ class DidScanner(
 
         for (did in range) {
             val didHex = "%04X".format(did)
-            val raw = dataSource.queryResponse("22$didHex", timeoutMs)
+            val raw = session.query("22$didHex", timeoutMs)
             scanned++
 
             if (raw == null) {

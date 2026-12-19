@@ -2,6 +2,8 @@ package com.bimmerpulse.ui.connection
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.bimmerpulse.data.filter.ForbiddenCommandException
+import com.bimmerpulse.data.session.ObdSession
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
 import com.bimmerpulse.domain.model.ConnectionState
 import com.bimmerpulse.domain.repository.BluetoothDataSource
@@ -12,15 +14,20 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 class ConnectionViewModel(
-    private val realDataSource: BluetoothDataSource,
-    private val mockDataSource: BluetoothDataSource
+    private val realSession: ObdSession,
+    private val mockSession: ObdSession,
+    private val testCommandTimeoutMs: Long = 3_000
 ) : ViewModel() {
 
     private val _isMockMode = MutableStateFlow(true) // Default to Mock mode for easy indoor testing
     val isMockMode: StateFlow<Boolean> = _isMockMode.asStateFlow()
 
+    /** The session every command must go through (shared with diagnostics and polling). */
+    val currentSession: ObdSession
+        get() = if (_isMockMode.value) mockSession else realSession
+
     val currentDataSource: BluetoothDataSource
-        get() = if (_isMockMode.value) mockDataSource else realDataSource
+        get() = currentSession.source
 
     private val _pairedDevices = MutableStateFlow<List<BluetoothDeviceModel>>(emptyList())
     val pairedDevices: StateFlow<List<BluetoothDeviceModel>> = _pairedDevices.asStateFlow()
@@ -59,6 +66,7 @@ class ConnectionViewModel(
     }
 
     fun connectDevice(device: BluetoothDeviceModel) {
+        if (_connectionState.value is ConnectionState.Connecting) return // ignore double taps
         viewModelScope.launch {
             currentDataSource.connect(device)
         }
@@ -72,7 +80,12 @@ class ConnectionViewModel(
 
     fun sendTestCommand(command: String) {
         viewModelScope.launch {
-            currentDataSource.sendCommand(command)
+            try {
+                // Through the session, so it can't interleave with diagnostics or polling.
+                currentSession.query(command, testCommandTimeoutMs)
+            } catch (e: ForbiddenCommandException) {
+                _lastReceivedData.value = "Blocked by the read-only whitelist: ${e.command}"
+            }
         }
     }
 

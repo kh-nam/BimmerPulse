@@ -1,5 +1,6 @@
 package com.bimmerpulse.data.repository
 
+import com.bimmerpulse.data.session.ObdSession
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
 import com.bimmerpulse.domain.model.ConnectionState
 import com.bimmerpulse.domain.model.SensorMetrics
@@ -41,6 +42,9 @@ class VehicleRepositoryImplTest {
         /** After this many sent commands the link drops (state -> Error). */
         var dropLinkAfterCommands: Int? = null
 
+        /** Virtual time before the reply to a command arrives. */
+        var responseDelayMs: (String) -> Long = { 10 }
+
         override val connectionState: Flow<ConnectionState> = state.asStateFlow()
         override val incomingDataStream: Flow<String> = data.asSharedFlow()
 
@@ -65,7 +69,8 @@ class VehicleRepositoryImplTest {
             if (state.value !is ConnectionState.Connected) return false
             sent.add(command)
             dropLinkAfterCommands?.let { if (sent.size > it) { state.value = ConnectionState.Error("link lost"); return false } }
-            responder(command)?.let { reply -> scope.launch { delay(10); data.emit(reply) } }
+            val wait = responseDelayMs(command)
+            responder(command)?.let { reply -> scope.launch { delay(wait); data.emit(reply) } }
             return true
         }
     }
@@ -75,6 +80,7 @@ class VehicleRepositoryImplTest {
 
         fun healthyCar(command: String): String? = when (command) {
             "ATZ" -> "ELM327 v1.5\r\r>"
+            "0100" -> "41 00 BE 3F A8 13\r\r>"
             "010C" -> "41 0C 1A F8\r\r>"
             "010D" -> "41 0D 50\r\r>"
             "0105" -> "41 05 7B\r\r>"
@@ -83,7 +89,7 @@ class VehicleRepositoryImplTest {
         }
     }
 
-    private fun repo(adapter: FakeAdapter) = VehicleRepositoryImpl(adapter, clock = { 1_000L })
+    private fun repo(adapter: FakeAdapter) = VehicleRepositoryImpl(ObdSession(adapter), clock = { 1_000L })
 
     private fun List<VehicleMetricsEvent>.updates() = filterIsInstance<VehicleMetricsEvent.Update>().map { it.metrics }
 
@@ -93,7 +99,7 @@ class VehicleRepositoryImplTest {
 
         repo(adapter).observeMetrics().take(4).toList()
 
-        assertEquals(listOf("ATZ", "ATE0", "ATL0", "ATH0", "ATSP0", "010C", "010D", "0105", "0142"), adapter.sent.take(9))
+        assertEquals(listOf("ATZ", "ATE1", "ATL0", "ATH0", "ATSP0", "010C", "010D", "0105", "0142"), adapter.sent.take(9))
     }
 
     @Test
@@ -142,19 +148,19 @@ class VehicleRepositoryImplTest {
     @Test
     fun engine_off_no_data_stops_with_no_response() = runTest {
         val adapter = FakeAdapter(backgroundScope) { cmd ->
-            if (cmd.startsWith("01")) "NO DATA\r\r>" else healthyCar(cmd)
+            if (cmd.startsWith("01") && cmd != "0100") "NO DATA\r\r>" else healthyCar(cmd)
         }
 
         val events = repo(adapter).observeMetrics().toList()
 
         assertEquals(listOf(VehicleMetricsEvent.Stopped(StopReason.NO_RESPONSE)), events)
         // maxFailedCycles (3) cycles of 4 sensors, then it stops querying.
-        assertEquals(12, adapter.sent.count { it.startsWith("01") })
+        assertEquals(12, adapter.sent.count { it.startsWith("01") && it != "0100" })
     }
 
     @Test
     fun silent_adapter_times_out_and_stops_with_no_response() = runTest {
-        val adapter = FakeAdapter(backgroundScope) { cmd -> if (cmd.startsWith("01")) null else healthyCar(cmd) }
+        val adapter = FakeAdapter(backgroundScope) { cmd -> if (cmd.startsWith("01") && cmd != "0100") null else healthyCar(cmd) }
 
         val events = repo(adapter).observeMetrics().toList()
 

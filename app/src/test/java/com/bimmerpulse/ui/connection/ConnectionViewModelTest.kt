@@ -1,5 +1,7 @@
 package com.bimmerpulse.ui.connection
 
+import com.bimmerpulse.data.datasource.ReadOnlyBluetoothDataSource
+import com.bimmerpulse.data.session.ObdSession
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
 import com.bimmerpulse.domain.model.ConnectionState
 import com.bimmerpulse.domain.repository.BluetoothDataSource
@@ -27,18 +29,46 @@ class ConnectionViewModelTest {
     private lateinit var real: FakeDataSource
     private lateinit var mock: FakeDataSource
     private lateinit var viewModel: ConnectionViewModel
+    private val dispatcher = UnconfinedTestDispatcher()
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        Dispatchers.setMain(dispatcher)
         real = FakeDataSource("real", isMock = false)
         mock = FakeDataSource("mock", isMock = true)
-        viewModel = ConnectionViewModel(realDataSource = real, mockDataSource = mock)
+        viewModel = newViewModel()
     }
 
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    private fun newViewModel(
+        realSource: BluetoothDataSource = real,
+        mockSource: BluetoothDataSource = mock
+    ) = ConnectionViewModel(
+        realSession = ObdSession(realSource),
+        mockSession = ObdSession(mockSource)
+    )
+
+    @Test
+    fun forbiddenTestCommand_isReportedInsteadOfCrashing() {
+        val vm = newViewModel(mockSource = ReadOnlyBluetoothDataSource(mock))
+
+        vm.sendTestCommand("2E1003AA")
+
+        assertTrue(vm.lastReceivedData.value.startsWith("Blocked"))
+        assertTrue(mock.sentCommands.isEmpty())
+    }
+
+    @Test
+    fun connectWhileConnecting_isIgnored() {
+        mock.state.value = ConnectionState.Connecting("mock-device")
+
+        viewModel.connectDevice(mock.devices.first())
+
+        assertEquals(0, mock.connectCalls)
     }
 
     @Test

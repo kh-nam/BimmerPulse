@@ -7,8 +7,7 @@ import com.bimmerpulse.data.logging.LogType
 import com.bimmerpulse.data.logging.ObdSessionLogger
 import com.bimmerpulse.data.probe.DidScanOutcome
 import com.bimmerpulse.data.probe.DidScanner
-import com.bimmerpulse.data.repository.queryResponse
-import com.bimmerpulse.domain.repository.BluetoothDataSource
+import com.bimmerpulse.data.session.ObdSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,10 +31,11 @@ data class ProbeUiState(
 
 /**
  * Diagnostics: free-form (whitelisted) commands, DID range scan and log markers.
- * [sourceProvider] must return a read-only wrapped source, so forbidden commands are rejected there.
+ * Commands go through the shared [ObdSession] from [sessionProvider], whose source is read-only
+ * wrapped, so forbidden commands are rejected there.
  */
 class ProbeViewModel(
-    private val sourceProvider: () -> BluetoothDataSource,
+    private val sessionProvider: () -> ObdSession,
     private val logger: ObdSessionLogger,
     private val queryTimeoutMs: Long = 3_000
 ) : ViewModel() {
@@ -83,7 +83,7 @@ class ProbeViewModel(
                 _uiState.update { it.copy(isScanning = true, message = null, foundDids = emptyList(), scanStatus = "Starting...") }
                 logger.log(LogType.NOTE, "SCAN start 22%04X..22%04X delay=%dms".format(start, end, pause))
                 try {
-                    val result = DidScanner(sourceProvider(), requestDelayMs = pause).scan(start..end) { p ->
+                    val result = DidScanner(sessionProvider(), requestDelayMs = pause).scan(start..end) { p ->
                         _uiState.update {
                             it.copy(
                                 scanStatus = "${p.scanned}/${p.total}  (22${p.current})",
@@ -121,7 +121,7 @@ class ProbeViewModel(
                 try {
                     for (command in commands) {
                         addTranscript("> $command")
-                        val raw = sourceProvider().queryResponse(command, queryTimeoutMs)
+                        val raw = sessionProvider().query(command, queryTimeoutMs)
                         addTranscript(raw?.let { ObdSessionLogger.sanitize(it) } ?: "(no response)")
                     }
                 } catch (e: ForbiddenCommandException) {
@@ -142,7 +142,7 @@ class ProbeViewModel(
 
     private companion object {
         const val MAX_TRANSCRIPT_LINES = 60
-        val INIT_COMMANDS = listOf("ATZ", "ATE0", "ATL0", "ATH0", "ATSP0")
+        val INIT_COMMANDS = listOf("ATZ", "ATE1", "ATL0", "ATH0", "ATSP0")
         val SUPPORTED_PID_COMMANDS = listOf("0100", "0120", "0140", "0160")
     }
 }
