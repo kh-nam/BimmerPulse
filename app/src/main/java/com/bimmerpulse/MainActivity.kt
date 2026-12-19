@@ -1,0 +1,60 @@
+package com.bimmerpulse
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.bimmerpulse.data.datasource.MockBluetoothDataSourceImpl
+import com.bimmerpulse.data.datasource.RealBluetoothDataSourceImpl
+import com.bimmerpulse.ui.connection.ConnectionScreen
+import com.bimmerpulse.ui.connection.ConnectionViewModel
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            val connectionViewModel: ConnectionViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer {
+                        ConnectionViewModel(
+                            realDataSource = RealBluetoothDataSourceImpl(applicationContext),
+                            mockDataSource = MockBluetoothDataSourceImpl()
+                        )
+                    }
+                }
+            )
+
+            // Android 12+ requires BLUETOOTH_CONNECT at runtime to read bonded devices.
+            val permissionLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { granted ->
+                if (granted) connectionViewModel.refreshDevices()
+            }
+            LaunchedEffect(Unit) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    ContextCompat.checkSelfPermission(
+                        this@MainActivity, Manifest.permission.BLUETOOTH_CONNECT
+                    ) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    permissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                }
+            }
+
+            ConnectionScreen(
+                viewModel = connectionViewModel,
+                onNavigateToDashboard = {
+                    // Step 4 will wire full dashboard navigation
+                }
+            )
+        }
+    }
+}
