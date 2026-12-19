@@ -134,6 +134,40 @@ class ConnectionViewModelTest {
     }
 
     @Test
+    fun deviceList_hidesDevicesThatDoNotLookLikeAnObdAdapter_untilShowAll() {
+        val obd = BluetoothDeviceModel("OBDII", "00:00:00:00:00:03")
+        val mouse = BluetoothDeviceModel("MX Master 3", "00:00:00:00:00:04", isLikelyObdAdapter = false)
+        real.devices = listOf(mouse, obd)
+        viewModel.toggleMockMode(false)
+
+        assertEquals(listOf(obd), viewModel.pairedDevices.value)
+        assertEquals(1, viewModel.hiddenDeviceCount.value)
+
+        viewModel.setShowAllDevices(true)
+        assertEquals(listOf(mouse, obd), viewModel.pairedDevices.value)
+        assertEquals(0, viewModel.hiddenDeviceCount.value)
+
+        viewModel.setShowAllDevices(false)
+        assertEquals(listOf(obd), viewModel.pairedDevices.value)
+    }
+
+    @Test
+    fun refresh_picksUpNewlyPairedDevicesAndKeepsTheFilterChoice() {
+        val mouse = BluetoothDeviceModel("MX Master 3", "00:00:00:00:00:04", isLikelyObdAdapter = false)
+        real.devices = listOf(mouse)
+        viewModel.toggleMockMode(false)
+        assertEquals(emptyList<BluetoothDeviceModel>(), viewModel.pairedDevices.value)
+        assertEquals(1, viewModel.hiddenDeviceCount.value)
+
+        val obd = BluetoothDeviceModel("Vgate iCar Pro", "00:00:00:00:00:05")
+        real.devices = listOf(mouse, obd)
+        viewModel.refreshDevices()
+
+        assertEquals(listOf(obd), viewModel.pairedDevices.value)
+        assertFalse(viewModel.showAllDevices.value)
+    }
+
+    @Test
     fun toggleMockMode_sameMode_isNoOp() {
         viewModel.toggleMockMode(true)
 
@@ -177,7 +211,7 @@ class ConnectionViewModelTest {
     }
 
     private class FakeDataSource(prefix: String, private val isMock: Boolean) : BluetoothDataSource {
-        val devices = listOf(BluetoothDeviceModel("$prefix-device", "00:00:00:00:00:01", isMock = isMock))
+        var devices = listOf(BluetoothDeviceModel("$prefix-device", "00:00:00:00:00:01", isMock = isMock))
         val state = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
         val data = MutableSharedFlow<String>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 

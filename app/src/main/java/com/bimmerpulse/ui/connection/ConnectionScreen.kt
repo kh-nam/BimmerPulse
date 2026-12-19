@@ -52,6 +52,8 @@ fun ConnectionScreen(
     val isMockMode by viewModel.isMockMode.collectAsState()
     val connectionState by viewModel.connectionState.collectAsState()
     val pairedDevices by viewModel.pairedDevices.collectAsState()
+    val showAllDevices by viewModel.showAllDevices.collectAsState()
+    val hiddenDeviceCount by viewModel.hiddenDeviceCount.collectAsState()
     val lastReceivedData by viewModel.lastReceivedData.collectAsState()
 
     val darkBackground = Color(0xFF121212)
@@ -253,6 +255,43 @@ fun ConnectionScreen(
                 OutlinedButton(onClick = { viewModel.refreshDevices() }) {
                     Text("Refresh", fontSize = 12.sp)
                 }
+            }
+
+            // Real adapters only: the paired list is filtered to OBD-looking devices unless asked otherwise.
+            if (!isMockMode && (hiddenDeviceCount > 0 || showAllDevices)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (showAllDevices) "Showing all paired devices"
+                        else "$hiddenDeviceCount other paired device(s) hidden",
+                        color = Color.Gray,
+                        fontSize = 12.sp
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(text = "Show all", color = Color.Gray, fontSize = 12.sp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = showAllDevices,
+                            onCheckedChange = { viewModel.setShowAllDevices(it) }
+                        )
+                    }
+                }
+            }
+            if (!isMockMode && pairedDevices.isEmpty()) {
+                Text(
+                    text = if (hiddenDeviceCount > 0) {
+                        "No OBD adapter found among your paired devices. Pair the adapter in the phone's " +
+                            "Bluetooth settings, or turn on \"Show all\" if it has an unusual name."
+                    } else {
+                        "No paired Bluetooth devices. Pair the OBD adapter in the phone's Bluetooth settings first."
+                    },
+                    color = Color.Gray,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
             }
 
             Spacer(modifier = Modifier.height(8.dp))

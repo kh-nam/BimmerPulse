@@ -35,8 +35,19 @@ class ConnectionViewModel(
     val currentDataSource: BluetoothDataSource
         get() = currentSession.source
 
+    private var allDevices: List<BluetoothDeviceModel> = emptyList()
+
+    private val _showAllDevices = MutableStateFlow(false)
+    /** When false (default) only devices that look like an OBD adapter are listed. */
+    val showAllDevices: StateFlow<Boolean> = _showAllDevices.asStateFlow()
+
     private val _pairedDevices = MutableStateFlow<List<BluetoothDeviceModel>>(emptyList())
+    /** The devices to show: filtered unless [showAllDevices]. */
     val pairedDevices: StateFlow<List<BluetoothDeviceModel>> = _pairedDevices.asStateFlow()
+
+    private val _hiddenDeviceCount = MutableStateFlow(0)
+    /** How many paired devices the filter currently hides. */
+    val hiddenDeviceCount: StateFlow<Int> = _hiddenDeviceCount.asStateFlow()
 
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
@@ -68,7 +79,19 @@ class ConnectionViewModel(
     }
 
     fun refreshDevices() {
-        _pairedDevices.value = currentDataSource.getPairedDevices()
+        allDevices = currentDataSource.getPairedDevices()
+        applyDeviceFilter()
+    }
+
+    fun setShowAllDevices(show: Boolean) {
+        _showAllDevices.value = show
+        applyDeviceFilter()
+    }
+
+    private fun applyDeviceFilter() {
+        val visible = if (_showAllDevices.value) allDevices else allDevices.filter { it.isLikelyObdAdapter }
+        _pairedDevices.value = visible
+        _hiddenDeviceCount.value = allDevices.size - visible.size
     }
 
     fun connectDevice(device: BluetoothDeviceModel) {

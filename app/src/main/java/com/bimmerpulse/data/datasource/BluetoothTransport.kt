@@ -39,7 +39,15 @@ class AndroidBluetoothTransport(context: Context) : BluetoothTransport {
     @SuppressLint("MissingPermission")
     override fun pairedDevices(): List<BluetoothDeviceModel> = try {
         adapter?.bondedDevices?.map { device ->
-            BluetoothDeviceModel(name = device.name ?: "Unknown Device", address = device.address, isBonded = true)
+            BluetoothDeviceModel(
+                name = device.name ?: "Unknown Device",
+                address = device.address,
+                isBonded = true,
+                isLikelyObdAdapter = ObdDeviceFilter.isLikelyObdAdapter(
+                    name = device.name,
+                    majorDeviceClass = device.bluetoothClass?.majorDeviceClass
+                )
+            )
         }.orEmpty()
     } catch (_: SecurityException) {
         emptyList()
