@@ -1,0 +1,96 @@
+package com.bimmerpulse.data.parser
+
+import com.bimmerpulse.domain.model.ObdParseResult
+import com.bimmerpulse.domain.model.SensorReading
+import com.bimmerpulse.domain.model.SensorType
+
+/**
+ * Pure Kotlin (no Android dependency) converter from raw ELM327 text to domain values.
+ * Assumes headers are off (ATH0); echo/linefeed noise and spacing are tolerated.
+ */
+object ObdProtocolParser {
+
+    private val ADAPTER_ERRORS = setOf(
+        "?", "UNABLETOCONNECT", "CANERROR", "BUSINIT:ERROR", "BUSERROR", "BUFFERFULL",
+        "STOPPED", "ERROR", "FBERROR", "DATAERROR", "LVRESET"
+    )
+
+    /**
+     * Parses a Mode 01 response for [command] (e.g. "010C" with "41 0C 1A F8\r\n>").
+     * Supported PIDs: 05 coolant, 0C RPM, 0D speed, 42 control module (battery) voltage.
+     */
+    fun parseStandard(command: String, rawResponse: String): ObdParseResult {
+        val cmd = clean(command)
+        if (!Regex("^01[0-9A-F]{2}$").matches(cmd)) return ObdParseResult.Malformed("Not a Mode 01 command: $command")
+        val pid = cmd.substring(2)
+
+        val lines = responseLines(rawResponse)
+        classifyNonData(lines)?.let { return it }
+
+        val data = payloadAfter(lines, "41$pid")
+            ?: return ObdParseResult.Malformed("No 41$pid response in: ${lines.joinToString(" | ")}")
+        val bytes = hexToBytes(data) ?: return ObdParseResult.Malformed("Invalid hex: $data")
+
+        fun reading(type: SensorType, minBytes: Int, calc: (List<Int>) -> Double): ObdParseResult =
+            if (bytes.size < minBytes) ObdParseResult.Malformed("PID $pid needs $minBytes data bytes, got ${bytes.size}")
+            else ObdParseResult.Reading(SensorReading(type, calc(bytes)))
+
+        return when (pid) {
+            "0C" -> reading(SensorType.RPM, 2) { (it[0] * 256 + it[1]) / 4.0 }
+            "0D" -> reading(SensorType.SPEED, 1) { it[0].toDouble() }
+            "05" -> reading(SensorType.COOLANT_TEMP, 1) { it[0] - 40.0 }
+            "42" -> reading(SensorType.BATTERY_VOLTAGE, 2) { (it[0] * 256 + it[1]) / 1000.0 }
+            else -> ObdParseResult.Malformed("Unsupported PID: $pid")
+        }
+    }
+
+    /**
+     * Parses a Mode 22 (UDS ReadDataByIdentifier) response for [command] (e.g. "221003").
+     * Returns the raw data bytes; scaling is DID-specific and must be verified per vehicle.
+     */
+    fun parseUds(command: String, rawResponse: String): ObdParseResult {
+        val cmd = clean(command)
+        if (!Regex("^22[0-9A-F]{4}$").matches(cmd)) return ObdParseResult.Malformed("Not a Mode 22 command: $command")
+        val did = cmd.substring(2)
+
+        val lines = responseLines(rawResponse)
+        classifyNonData(lines)?.let { return it }
+
+        // Negative response: 7F 22 <code>
+        lines.firstOrNull { it.startsWith("7F22") }?.let { line ->
+            val code = hexToBytes(line.substring(4))?.firstOrNull()
+                ?: return ObdParseResult.Malformed("Invalid negative response: $line")
+            return ObdParseResult.NegativeResponse("22", code)
+        }
+
+        val data = payloadAfter(lines, "62$did")
+            ?: return ObdParseResult.Malformed("No 62$did response in: ${lines.joinToString(" | ")}")
+        val bytes = hexToBytes(data) ?: return ObdParseResult.Malformed("Invalid hex: $data")
+        return ObdParseResult.UdsData(did, bytes)
+    }
+
+    private fun clean(s: String) = s.filterNot { it.isWhitespace() }.uppercase()
+
+    /** Splits into non-empty lines, strips '>' and spaces, drops "SEARCHING..." noise. */
+    private fun responseLines(raw: String): List<String> =
+        raw.split('\r', '\n')
+            .map { clean(it).replace(">", "") }
+            .filter { it.isNotEmpty() && !it.startsWith("SEARCHING") }
+
+    /** Returns NoData/AdapterError if the response carries no payload, else null. */
+    private fun classifyNonData(lines: List<String>): ObdParseResult? {
+        if (lines.isEmpty()) return ObdParseResult.Malformed("Empty response")
+        if (lines.any { it == "NODATA" }) return ObdParseResult.NoData
+        lines.firstOrNull { it in ADAPTER_ERRORS }?.let { return ObdParseResult.AdapterError(it) }
+        return null
+    }
+
+    /** First line starting with [prefix] -> the rest of that line (hex data), else null. */
+    private fun payloadAfter(lines: List<String>, prefix: String): String? =
+        lines.firstOrNull { it.startsWith(prefix) }?.substring(prefix.length)
+
+    private fun hexToBytes(hex: String): List<Int>? {
+        if (hex.length % 2 != 0) return null
+        return hex.chunked(2).map { it.toIntOrNull(16) ?: return null }
+    }
+}

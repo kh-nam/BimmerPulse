@@ -1,0 +1,33 @@
+package com.bimmerpulse.domain.model
+
+enum class SensorType(val unit: String) {
+    RPM("RPM"),
+    SPEED("km/h"),
+    COOLANT_TEMP("°C"),
+    BATTERY_VOLTAGE("V")
+}
+
+data class SensorReading(val type: SensorType, val value: Double) {
+    val unit: String get() = type.unit
+}
+
+/** Result of parsing one raw adapter response. Pure data, no Android dependency. */
+sealed interface ObdParseResult {
+    /** A decoded standard (Mode 01) sensor value. */
+    data class Reading(val reading: SensorReading) : ObdParseResult
+
+    /** Positive Mode 22 (UDS) response: raw data bytes after the DID, to be decoded per DID. */
+    data class UdsData(val did: String, val data: List<Int>) : ObdParseResult
+
+    /** ECU answered but has no data for this request (e.g. "NO DATA"). */
+    data object NoData : ObdParseResult
+
+    /** UDS negative response (7F <service> <code>). */
+    data class NegativeResponse(val service: String, val code: Int) : ObdParseResult
+
+    /** Adapter-level error such as "?", "UNABLE TO CONNECT", "CAN ERROR". */
+    data class AdapterError(val message: String) : ObdParseResult
+
+    /** Response could not be interpreted for the requested command. */
+    data class Malformed(val reason: String) : ObdParseResult
+}

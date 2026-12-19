@@ -20,6 +20,6 @@ BMW G-Series (M340i, 630i) 차량을 위한 안드로이드 OBD-II 실시간 모
 
 ## 🚀 개발 로드맵 현황
 - [x] **Step 1**: 프로젝트 스캐폴딩 & 블루투스(Mock/Real) 데이터 소스 및 연결 화면 구축 완료
-- [ ] **Step 2**: OBD 프로토콜 파서(Hex -> 수치) 및 Read-Only 화이트리스트 필터 구현 예정
+- [x] **Step 2**: OBD 프로토콜 파서(Hex -> 수치), 응답 프레이머 및 Read-Only 화이트리스트 필터 구현 완료
 - [ ] **Step 3**: 쿼리 폴링(Polling) 루프 및 도메인 유스케이스 구현 예정
 - [ ] **Step 4**: Jetpack Compose 실시간 계기판 UI 구현 및 차량 통합 검증 예정

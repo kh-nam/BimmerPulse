@@ -14,6 +14,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.bimmerpulse.data.datasource.MockBluetoothDataSourceImpl
+import com.bimmerpulse.data.datasource.ReadOnlyBluetoothDataSource
 import com.bimmerpulse.data.datasource.RealBluetoothDataSourceImpl
 import com.bimmerpulse.ui.connection.ConnectionScreen
 import com.bimmerpulse.ui.connection.ConnectionViewModel
@@ -26,8 +27,9 @@ class MainActivity : ComponentActivity() {
                 factory = viewModelFactory {
                     initializer {
                         ConnectionViewModel(
-                            realDataSource = RealBluetoothDataSourceImpl(applicationContext),
-                            mockDataSource = MockBluetoothDataSourceImpl()
+                            // Every source is wrapped so only whitelisted (read-only) commands get through.
+                            realDataSource = ReadOnlyBluetoothDataSource(RealBluetoothDataSourceImpl(applicationContext)),
+                            mockDataSource = ReadOnlyBluetoothDataSource(MockBluetoothDataSourceImpl())
                         )
                     }
                 }

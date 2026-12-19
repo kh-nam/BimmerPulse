@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
+import com.bimmerpulse.data.parser.ObdResponseFramer
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
 import com.bimmerpulse.domain.model.ConnectionState
 import com.bimmerpulse.domain.repository.BluetoothDataSource
@@ -48,9 +49,6 @@ class RealBluetoothDataSourceImpl(
     companion object {
         // Standard SPP (Serial Port Profile) UUID for OBD2 Bluetooth adapters
         private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
-
-        // ELM327 terminates every response with the '>' prompt
-        private const val PROMPT = '>'
     }
 
     @SuppressLint("MissingPermission")
@@ -111,7 +109,7 @@ class RealBluetoothDataSourceImpl(
         readJob?.cancel()
         readJob = scope.launch {
             val buffer = ByteArray(1024)
-            val sb = StringBuilder()
+            val framer = ObdResponseFramer()
 
             while (_connectionState.value is ConnectionState.Connected) {
                 try {
@@ -122,16 +120,8 @@ class RealBluetoothDataSourceImpl(
                         break
                     }
                     if (bytesRead > 0) {
-                        sb.append(String(buffer, 0, bytesRead))
-
-                        // A response may span several lines/chunks; it is complete only at the '>' prompt.
-                        var promptIndex = sb.indexOf(PROMPT.toString())
-                        while (promptIndex >= 0) {
-                            val response = sb.substring(0, promptIndex + 1)
-                            sb.delete(0, promptIndex + 1)
-                            _incomingDataStream.emit(response)
-                            promptIndex = sb.indexOf(PROMPT.toString())
-                        }
+                        // A response is complete only at the '>' prompt and may span several chunks.
+                        framer.feed(String(buffer, 0, bytesRead)).forEach { _incomingDataStream.emit(it) }
                     }
                 } catch (e: Exception) {
                     if (_connectionState.value is ConnectionState.Connected) {
