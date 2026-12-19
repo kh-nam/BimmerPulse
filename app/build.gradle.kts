@@ -1,3 +1,6 @@
+import java.text.SimpleDateFormat
+import java.util.Date
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -43,6 +46,15 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    // APK 이름: BimmerPulse-<빌드 날짜_시간>.apk
+    val buildStamp = SimpleDateFormat("yyyyMMdd-HHmmss").format(Date())
+    applicationVariants.all {
+        outputs.all {
+            (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl).outputFileName =
+                "BimmerPulse-$buildStamp.apk"
+        }
     }
 }
 
