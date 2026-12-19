@@ -35,6 +35,18 @@
 
 ---
 
+## 3-1. 현장 로그 수집 기능 (Step 3.5, DID 확보용)
+실차 DID/환산식을 확보하기 위해 앱에서 직접 송수신을 기록하고 공유하는 기능을 추가했다.
+- `ObdSessionLogger` / `LoggingBluetoothDataSource`: 모든 TX/RX/연결상태를 파일에 즉시 기록 (MAC 마스킹, VIN 조회(Mode 09)는 화이트리스트로 차단)
+- `ProbeScreen`("Diagnostics & Log"): 자유 명령 입력(화이트리스트 적용), Init, 지원 PID 조회(0100/0120/0140/0160), 마커 메모, DID 범위 스캔(22xxxx, 중지 가능)
+- **Share log** 버튼: 시스템 공유 시트(메일/메신저 등) 표시 — `FileProvider` 사용
+- 로그 위치: `/sdcard/Android/data/com.bimmerpulse/files/logs/bimmerpulse-YYYYMMDD-HHMMSS.log` (`adb pull` 가능)
+- 사용 어댑터: Wrx-mini2.1 (ELM327 V2.1 Bluetooth 클론 추정) — BMW 확장 주소 명령(`ATCEA` 등) 지원 여부는 첫 로그로 확인
+
+**현장 절차**: 주차 + 시동 ON → 앱에서 Mock 스위치 OFF → 어댑터 연결 → Diagnostics & Log → `Init adapter` → `Supported PIDs` → (계기판/iDrive 값을 보며 Marker 기록) → 필요 시 DID 스캔 → `Share log`
+
+---
+
 ## 4. 완료된 소스코드 구조 (Step 1)
 ```
 /home/kihyung/work/BimmerPulse/

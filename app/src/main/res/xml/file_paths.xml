@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- getExternalFilesDir(null)/logs : preferred location, pullable with adb -->
+    <external-files-path name="logs" path="logs/" />
+    <!-- filesDir/logs : fallback when external storage is unavailable -->
+    <files-path name="logs_internal" path="logs/" />
+</paths>

@@ -46,7 +46,8 @@ import com.bimmerpulse.domain.model.ConnectionState
 @Composable
 fun ConnectionScreen(
     viewModel: ConnectionViewModel,
-    onNavigateToDashboard: () -> Unit = {}
+    onNavigateToDashboard: () -> Unit = {},
+    onNavigateToProbe: () -> Unit = {}
 ) {
     val isMockMode by viewModel.isMockMode.collectAsState()
     val connectionState by viewModel.connectionState.collectAsState()
@@ -122,6 +123,15 @@ fun ConnectionScreen(
                         )
                     )
                 }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            OutlinedButton(
+                onClick = onNavigateToProbe,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Diagnostics & Log (record / share)")
             }
 
             Spacer(modifier = Modifier.height(16.dp))

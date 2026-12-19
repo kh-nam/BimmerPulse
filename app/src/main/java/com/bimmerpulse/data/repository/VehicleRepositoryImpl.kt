@@ -10,14 +10,10 @@ import com.bimmerpulse.domain.model.StopReason
 import com.bimmerpulse.domain.model.VehicleMetricsEvent
 import com.bimmerpulse.domain.repository.BluetoothDataSource
 import com.bimmerpulse.domain.repository.VehicleRepository
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Polls the standard sensors in a loop while the returned flow is collected.
@@ -103,21 +99,8 @@ class VehicleRepositoryImpl(
         return true
     }
 
-    /**
-     * Sends [command] and returns the next adapter response, or null on send failure/timeout.
-     * Subscribes before sending because the incoming stream is hot and has no replay.
-     */
-    private suspend fun query(command: String, timeoutMs: Long): String? = coroutineScope {
-        val response = async(start = CoroutineStart.UNDISPATCHED) {
-            withTimeoutOrNull(timeoutMs) { dataSource.incomingDataStream.first() }
-        }
-        if (dataSource.sendCommand(command)) {
-            response.await()
-        } else {
-            response.cancel()
-            null
-        }
-    }
+    private suspend fun query(command: String, timeoutMs: Long): String? =
+        dataSource.queryResponse(command, timeoutMs)
 
     private companion object {
         val INIT_COMMANDS = listOf("ATZ", "ATE0", "ATL0", "ATH0", "ATSP0")

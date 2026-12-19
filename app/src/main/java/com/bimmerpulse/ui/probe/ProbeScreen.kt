@@ -1,0 +1,251 @@
+package com.bimmerpulse.ui.probe
+
+import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val DarkBackground = Color(0xFF121212)
+private val CardBackground = Color(0xFF1E1E1E)
+private val BmwBlue = Color(0xFF0066B1)
+private val BmwRed = Color(0xFFE2231A)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProbeScreen(viewModel: ProbeViewModel, onBack: () -> Unit) {
+    val state by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+
+    var command by rememberSaveable { mutableStateOf("") }
+    var marker by rememberSaveable { mutableStateOf("") }
+    var scanStart by rememberSaveable { mutableStateOf("1000") }
+    var scanEnd by rememberSaveable { mutableStateOf("10FF") }
+    var scanDelay by rememberSaveable { mutableStateOf("20") }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Diagnostics & Log", fontWeight = FontWeight.Bold, color = Color.White) },
+                navigationIcon = { TextButton(onClick = onBack) { Text("< Back", color = Color.White) } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = DarkBackground)
+            )
+        },
+        containerColor = DarkBackground
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(horizontal = 16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // --- Log & share ---
+            Section("Session log") {
+                Text(
+                    text = state.logFileName ?: "No log yet - it is created with the first command.",
+                    color = Color.LightGray,
+                    fontSize = 13.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        val file = viewModel.latestLogFile()
+                        if (file == null) {
+                            Toast.makeText(context, "Nothing to share yet", Toast.LENGTH_SHORT).show()
+                        } else {
+                            shareLogFile(context, file)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = BmwBlue)
+                ) { Text("Share log") }
+            }
+
+            state.message?.let { msg ->
+                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF3A1B1B)), modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(msg, color = Color(0xFFFFB4AB), fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { viewModel.dismissMessage() }) { Text("OK") }
+                    }
+                }
+            }
+
+            // --- Commands ---
+            Section("Command (read-only: 01xx, 22xxxx, AT...)") {
+                OutlinedTextField(
+                    value = command,
+                    onValueChange = { command = it },
+                    label = { Text("e.g. 010C, 221003, ATSH 6F1") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                    colors = fieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { viewModel.sendCommand(command) },
+                        enabled = !state.isBusy && !state.isScanning,
+                        colors = ButtonDefaults.buttonColors(containerColor = BmwBlue)
+                    ) { Text("Send") }
+                    OutlinedButton(onClick = { viewModel.runInit() }, enabled = !state.isBusy && !state.isScanning) {
+                        Text("Init adapter")
+                    }
+                    OutlinedButton(onClick = { viewModel.readSupportedPids() }, enabled = !state.isBusy && !state.isScanning) {
+                        Text("Supported PIDs")
+                    }
+                }
+            }
+
+            // --- Marker ---
+            Section("Marker (note what the car's display shows)") {
+                OutlinedTextField(
+                    value = marker,
+                    onValueChange = { marker = it },
+                    label = { Text("e.g. iDrive oil temp 92 C, engine idle") },
+                    singleLine = true,
+                    colors = fieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = { viewModel.addMarker(marker); marker = "" }) { Text("Add marker to log") }
+            }
+
+            // --- DID scan ---
+            Section("DID scan (22 xxxx)") {
+                Text(
+                    "Read-only. Park with the engine running. Narrow ranges are faster " +
+                        "(about 50-100 ms per DID on a typical ELM327).",
+                    color = Color.Gray,
+                    fontSize = 12.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = scanStart, onValueChange = { scanStart = it.take(4) },
+                        label = { Text("From (hex)") }, singleLine = true, colors = fieldColors(),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = scanEnd, onValueChange = { scanEnd = it.take(4) },
+                        label = { Text("To (hex)") }, singleLine = true, colors = fieldColors(),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = scanDelay, onValueChange = { scanDelay = it.filter(Char::isDigit).take(4) },
+                        label = { Text("Gap ms") }, singleLine = true, colors = fieldColors(),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                if (state.isScanning) {
+                    OutlinedButton(
+                        onClick = { viewModel.stopScan() },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BmwRed)
+                    ) { Text("Stop scan") }
+                } else {
+                    Button(
+                        onClick = { viewModel.startScan(scanStart, scanEnd, scanDelay.toLongOrNull() ?: 20L) },
+                        enabled = !state.isBusy,
+                        colors = ButtonDefaults.buttonColors(containerColor = BmwBlue)
+                    ) { Text("Start scan") }
+                }
+                if (state.scanStatus.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(state.scanStatus, color = Color.LightGray, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+                }
+                if (state.foundDids.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text("Answered (${state.foundDids.size}):", color = Color(0xFF81C784), fontSize = 13.sp)
+                    state.foundDids.takeLast(40).forEach {
+                        Text(it, color = Color(0xFF81C784), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                    }
+                }
+            }
+
+            // --- Transcript ---
+            Section("Transcript") {
+                if (state.transcript.isEmpty()) {
+                    Text("Nothing sent yet.", color = Color.Gray, fontSize = 13.sp)
+                } else {
+                    state.transcript.forEach { line ->
+                        Text(
+                            line,
+                            color = if (line.startsWith(">")) Color(0xFF64B5F6) else Color(0xFFE0E0E0),
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String, content: @Composable () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = CardBackground),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(title, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 15.sp)
+            Spacer(Modifier.height(8.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun fieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = Color.White,
+    unfocusedTextColor = Color.White,
+    focusedBorderColor = BmwBlue,
+    unfocusedBorderColor = Color.Gray,
+    focusedLabelColor = BmwBlue,
+    unfocusedLabelColor = Color.Gray,
+    cursorColor = BmwBlue
+)

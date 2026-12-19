@@ -5,31 +5,55 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.bimmerpulse.data.datasource.LoggingBluetoothDataSource
 import com.bimmerpulse.data.datasource.MockBluetoothDataSourceImpl
 import com.bimmerpulse.data.datasource.ReadOnlyBluetoothDataSource
 import com.bimmerpulse.data.datasource.RealBluetoothDataSourceImpl
 import com.bimmerpulse.ui.connection.ConnectionScreen
 import com.bimmerpulse.ui.connection.ConnectionViewModel
+import com.bimmerpulse.ui.probe.ProbeScreen
+import com.bimmerpulse.ui.probe.ProbeViewModel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val logger = (application as BimmerPulseApplication).sessionLogger
+
         setContent {
             val connectionViewModel: ConnectionViewModel = viewModel(
                 factory = viewModelFactory {
                     initializer {
+                        // Chain: ReadOnly (whitelist) -> Logging (TX/RX file) -> transport.
                         ConnectionViewModel(
-                            // Every source is wrapped so only whitelisted (read-only) commands get through.
-                            realDataSource = ReadOnlyBluetoothDataSource(RealBluetoothDataSourceImpl(applicationContext)),
-                            mockDataSource = ReadOnlyBluetoothDataSource(MockBluetoothDataSourceImpl())
+                            realDataSource = ReadOnlyBluetoothDataSource(
+                                LoggingBluetoothDataSource(RealBluetoothDataSourceImpl(applicationContext), logger, "real")
+                            ),
+                            mockDataSource = ReadOnlyBluetoothDataSource(
+                                LoggingBluetoothDataSource(MockBluetoothDataSourceImpl(), logger, "mock")
+                            )
+                        )
+                    }
+                }
+            )
+            val probeViewModel: ProbeViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer {
+                        ProbeViewModel(
+                            sourceProvider = { connectionViewModel.currentDataSource },
+                            logger = logger
                         )
                     }
                 }
@@ -51,12 +75,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            ConnectionScreen(
-                viewModel = connectionViewModel,
-                onNavigateToDashboard = {
-                    // Step 4 will wire full dashboard navigation
-                }
-            )
+            var showProbe by rememberSaveable { mutableStateOf(false) }
+            if (showProbe) {
+                BackHandler { showProbe = false }
+                ProbeScreen(viewModel = probeViewModel, onBack = { showProbe = false })
+            } else {
+                ConnectionScreen(
+                    viewModel = connectionViewModel,
+                    onNavigateToDashboard = {
+                        // Step 4 will wire full dashboard navigation
+                    },
+                    onNavigateToProbe = { showProbe = true }
+                )
+            }
         }
     }
 }
