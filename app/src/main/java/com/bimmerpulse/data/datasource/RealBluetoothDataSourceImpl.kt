@@ -79,6 +79,8 @@ class RealBluetoothDataSourceImpl(
         // socket.connect() blocks, so run it off the caller's (Main) dispatcher.
         return withContext(Dispatchers.IO) {
             try {
+                // Reconnecting after a read error must not leak the previous socket.
+                closeResources()
                 val remoteDevice = adapter.getRemoteDevice(device.address)
                 adapter.cancelDiscovery()
 

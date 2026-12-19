@@ -68,6 +68,7 @@ class MockBluetoothDataSourceImpl(
                 cleanCmd == "010C" -> "41 0C 1A F8\r\n>" // 1726 RPM
                 cleanCmd == "010D" -> "41 0D 50\r\n>"    // 80 km/h
                 cleanCmd == "0105" -> "41 05 7B\r\n>"    // 83 °C
+                cleanCmd == "0142" -> "41 42 37 2C\r\n>" // 14.124 V
                 // Mode 22 (UDS ReadDataByIdentifier): positive response = 62 + DID + data.
                 // The DID values are placeholders; real BMW DIDs are verified in Step 2+.
                 cleanCmd.length == 6 && cleanCmd.startsWith("22") ->
