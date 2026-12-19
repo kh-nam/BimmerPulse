@@ -76,6 +76,59 @@ class ProbeViewModelTest {
     private fun logText() = logger.currentFile?.readText().orEmpty()
 
     @Test
+    fun deleteAllLogs_removes_the_logs_and_the_shared_archive_and_refreshes_the_list() = runBlocking {
+        viewModel.addMarker("test")
+        val archiveDir = File(tmp.root, "shared").apply { mkdirs() }
+        viewModel.archiveAllLogs(archiveDir)
+        assertEquals(1, viewModel.uiState.value.logFiles.size)
+        assertEquals(1, archiveDir.listFiles()!!.size)
+
+        val removed = viewModel.deleteAllLogs(archiveDir)
+
+        assertEquals(1, removed)
+        assertTrue(viewModel.uiState.value.logFiles.isEmpty())
+        assertEquals(0, archiveDir.listFiles()!!.size)
+        assertNull(logger.currentFile)
+    }
+
+    @Test
+    fun deleteLog_removes_one_file() = runBlocking {
+        viewModel.addMarker("test")
+        val file = viewModel.uiState.value.logFiles.single()
+
+        assertTrue(viewModel.deleteLog(file))
+
+        assertFalse(file.exists())
+        assertTrue(viewModel.uiState.value.logFiles.isEmpty())
+    }
+
+    @Test
+    fun deleteLog_returns_false_for_a_file_that_is_not_a_log() = runBlocking {
+        viewModel.addMarker("test")
+        val stranger = File(tmp.root, "other.log").apply { writeText("keep") }
+
+        assertFalse(viewModel.deleteLog(stranger))
+
+        assertTrue(stranger.exists())
+        assertEquals(1, viewModel.uiState.value.logFiles.size)
+    }
+
+    @Test
+    fun logs_cannot_be_deleted_while_a_recon_is_running() = runBlocking {
+        viewModel.addMarker("test")
+        adapter.responder = { null } // the recon waits for answers that never come
+        viewModel.startRecon()
+        assertTrue(viewModel.uiState.value.isRecon)
+        val file = viewModel.uiState.value.logFiles.first()
+
+        assertFalse(viewModel.deleteLog(file))
+        assertEquals(-1, viewModel.deleteAllLogs())
+
+        assertTrue(file.exists())
+        viewModel.stopRecon()
+    }
+
+    @Test
     fun allowed_command_is_sent_and_shown_in_transcript() {
         adapter.responder = { "41 0C 1A F8\r\n>" }
 

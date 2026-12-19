@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -31,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -44,6 +46,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import java.io.File
 
 private val DarkBackground = Color(0xFF121212)
 private val CardBackground = Color(0xFF1E1E1E)
@@ -61,6 +64,8 @@ fun ProbeScreen(viewModel: ProbeViewModel, onBack: () -> Unit) {
 
     val idle = !state.isBusy && !state.isScanning && !state.isRecon
     var reconNote by rememberSaveable { mutableStateOf("") }
+    var confirmDeleteAll by rememberSaveable { mutableStateOf(false) }
+    var fileToDelete by remember { mutableStateOf<File?>(null) }
     var command by rememberSaveable { mutableStateOf("") }
     var marker by rememberSaveable { mutableStateOf("") }
     var scanStart by rememberSaveable { mutableStateOf("1000") }
@@ -165,12 +170,64 @@ fun ProbeScreen(viewModel: ProbeViewModel, onBack: () -> Unit) {
                                 Text("%.1f KB".format(file.length() / 1024.0), color = Color.Gray, fontSize = 11.sp)
                             }
                             TextButton(onClick = { shareLogFile(context, file) }) { Text("Share", color = Color(0xFF64B5F6)) }
+                            TextButton(onClick = { fileToDelete = file }, enabled = idle) {
+                                Text("Delete", color = if (idle) BmwRed else Color.DarkGray)
+                            }
                         }
                     }
                     if (state.logFiles.size > MAX_LISTED_LOGS) {
                         Text("... ${state.logFiles.size - MAX_LISTED_LOGS} older logs are included in the zip", color = Color.Gray, fontSize = 11.sp)
                     }
+                    Spacer(Modifier.height(4.dp))
+                    OutlinedButton(onClick = { confirmDeleteAll = true }, enabled = idle) {
+                        Text("Delete all logs (${state.logFiles.size} files)", color = if (idle) BmwRed else Color.DarkGray)
+                    }
+                    if (!idle) {
+                        Text("Logs cannot be deleted while a command, scan or recon is running.", color = Color.Gray, fontSize = 11.sp)
+                    }
                 }
+            }
+
+            fileToDelete?.let { file ->
+                AlertDialog(
+                    onDismissRequest = { fileToDelete = null },
+                    title = { Text("Delete this log?") },
+                    text = {
+                        Text(
+                            file.name + if (file.name == state.currentLogName) "\n\nThis is the log of the current session; the next command starts a new one." else "",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            fileToDelete = null
+                            scope.launch {
+                                val ok = viewModel.deleteLog(file)
+                                Toast.makeText(context, if (ok) "Log deleted" else "Could not delete the log", Toast.LENGTH_SHORT).show()
+                            }
+                        }) { Text("Delete", color = BmwRed) }
+                    },
+                    dismissButton = { TextButton(onClick = { fileToDelete = null }) { Text("Cancel") } }
+                )
+            }
+            if (confirmDeleteAll) {
+                AlertDialog(
+                    onDismissRequest = { confirmDeleteAll = false },
+                    title = { Text("Delete all logs?") },
+                    text = { Text("All ${state.logFiles.size} log files and the shared zip are removed from this phone. This cannot be undone.") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            confirmDeleteAll = false
+                            scope.launch {
+                                val removed = viewModel.deleteAllLogs(shareArchiveDir(context))
+                                val text = if (removed < 0) "Busy - try again when the command has finished" else "$removed logs deleted"
+                                Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+                            }
+                        }) { Text("Delete all", color = BmwRed) }
+                    },
+                    dismissButton = { TextButton(onClick = { confirmDeleteAll = false }) { Text("Cancel") } }
+                )
             }
 
             state.message?.let { msg ->

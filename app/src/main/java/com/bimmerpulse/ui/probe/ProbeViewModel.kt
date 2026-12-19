@@ -94,6 +94,32 @@ class ProbeViewModel(
         }
     }
 
+    /** True while a command, scan or recon writes to the log; deleting then would lose its story. */
+    private val isWritingLog: Boolean
+        get() = _uiState.value.let { it.isBusy || it.isScanning || it.isRecon }
+
+    /** Deletes one log file; false if it was not deleted (unknown file, or a command/scan/recon is running). */
+    suspend fun deleteLog(file: File): Boolean {
+        if (isWritingLog) return false
+        val deleted = withContext(ioDispatcher) { logger.deleteLogFile(file) }
+        refreshLogs()
+        return deleted
+    }
+
+    /**
+     * Deletes every log, and the shared zip archives in [archiveDir] (they contain the same data).
+     * Returns the number of logs deleted, or -1 if a command, scan or recon is running.
+     */
+    suspend fun deleteAllLogs(archiveDir: File? = null): Int {
+        if (isWritingLog) return -1
+        val removed = withContext(ioDispatcher) {
+            archiveDir?.listFiles()?.forEach { it.delete() }
+            logger.deleteAllLogFiles()
+        }
+        refreshLogs()
+        return removed
+    }
+
     /** Zips every log into [outDir] for sharing; null if there is nothing to share. */
     suspend fun archiveAllLogs(outDir: File): File? = withContext(ioDispatcher) {
         val files = logger.listLogFiles()

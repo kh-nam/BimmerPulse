@@ -23,6 +23,71 @@ class ObdSessionLoggerTest {
     private fun dataLines(file: File) = file.readLines().filterNot { it.startsWith("#") }
 
     @Test
+    fun deleteLogFile_removes_an_older_log_and_keeps_the_others() {
+        val dir = File(tmp.root, "logs").apply { mkdirs() }
+        val old = File(dir, "bimmerpulse-20200101-000000.log").apply { writeText("x") }
+        val other = File(dir, "bimmerpulse-20200102-000000.log").apply { writeText("y") }
+        val logger = logger(dir)
+
+        assertTrue(logger.deleteLogFile(old))
+
+        assertFalse(old.exists())
+        assertTrue(other.exists())
+        assertEquals(listOf(other), logger.listLogFiles())
+    }
+
+    @Test
+    fun deleteLogFile_refuses_files_it_does_not_manage() {
+        val dir = File(tmp.root, "logs").apply { mkdirs() }
+        val outside = File(tmp.root, "secret.log").apply { writeText("keep") }
+        val notALog = File(dir, "notes.txt").apply { writeText("keep") }
+        val traversal = File(dir, "../secret.log")
+        val logger = logger(dir)
+
+        assertFalse(logger.deleteLogFile(outside))
+        assertFalse(logger.deleteLogFile(notALog))
+        assertFalse(logger.deleteLogFile(traversal))
+        assertFalse(logger.deleteLogFile(File(dir, "missing.log")))
+
+        assertTrue(outside.exists() && notALog.exists())
+    }
+
+    @Test
+    fun deleting_the_current_log_makes_the_next_entry_start_a_fresh_file() {
+        val logger = logger()
+        logger.log(LogType.TX, "ATZ")
+        val first = logger.currentFile!!
+
+        assertTrue(logger.deleteLogFile(first))
+        assertNull(logger.currentFile)
+        assertFalse(first.exists())
+
+        logger.log(LogType.TX, "ATE1")
+
+        val second = logger.currentFile!!
+        assertTrue(second.exists())
+        assertTrue(second.readLines().first().startsWith("# BimmerPulse OBD session log"))
+        assertEquals(listOf("       0 TX    ATE1"), dataLines(second))
+    }
+
+    @Test
+    fun deleteAllLogFiles_removes_every_log_including_the_current_one() {
+        val dir = File(tmp.root, "logs").apply { mkdirs() }
+        File(dir, "bimmerpulse-20200101-000000.log").writeText("a")
+        File(dir, "bimmerpulse-20200102-000000-p2.log").writeText("b")
+        val keepMe = File(dir, "readme.txt").apply { writeText("c") }
+        val logger = logger(dir)
+        logger.log(LogType.NOTE, "now")
+
+        assertEquals(3, logger.deleteAllLogFiles())
+
+        assertTrue(logger.listLogFiles().isEmpty())
+        assertNull(logger.currentFile)
+        assertTrue(keepMe.exists())
+        assertEquals(0, logger.deleteAllLogFiles())
+    }
+
+    @Test
     fun format_aligns_columns() {
         assertEquals("    1234 TX    010C", ObdSessionLogger.format(1234, LogType.TX, "010C"))
         assertEquals("       0 STATE Connected", ObdSessionLogger.format(0, LogType.STATE, "Connected"))

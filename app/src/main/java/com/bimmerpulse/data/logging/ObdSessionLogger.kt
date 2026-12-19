@@ -62,6 +62,25 @@ class ObdSessionLogger(
             .orEmpty()
             .sortedWith(compareByDescending<File> { it.lastModified() }.thenByDescending { it.name })
 
+    /**
+     * Deletes one log file and returns whether it is gone. Only files this logger lists (in [logDir], with
+     * the log extension) can be deleted, so a stray path can never remove anything else. Deleting this
+     * session's own file is allowed: the next entry starts a fresh file.
+     */
+    fun deleteLogFile(target: File): Boolean = synchronized(lock) {
+        val known = listLogFiles().firstOrNull { it.canonicalFile == target.canonicalFile } ?: return@synchronized false
+        val deleted = known.delete()
+        if (deleted && file?.canonicalFile == known.canonicalFile) file = null
+        deleted
+    }
+
+    /** Deletes every log file (including this session's) and returns how many were removed. */
+    fun deleteAllLogFiles(): Int = synchronized(lock) {
+        val removed = listLogFiles().count { it.delete() }
+        file = null
+        removed
+    }
+
     /** This session's file if it exists, otherwise the newest earlier log. */
     fun latestLogFile(): File? = currentFile ?: listLogFiles().firstOrNull()
 
