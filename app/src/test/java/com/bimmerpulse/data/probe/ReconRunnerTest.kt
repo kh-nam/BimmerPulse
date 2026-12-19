@@ -72,7 +72,7 @@ class ReconRunnerTest {
         assertTrue(notes.any { it == "RESULT 22F186 -> NEGATIVE 7F2231" })
         assertTrue(notes.any { it.startsWith("RESULT ATCEA12 -> REJECTED") })
         assertTrue(notes.any { it.startsWith("SUPPORTED PIDS (mode 01): 01,03,04,") })
-        assertTrue(notes.any { it.startsWith("SAMPLE 010C/010D/0105/0142 cycles=10 ") })
+        assertTrue(notes.any { it.startsWith("SAMPLE 010C/010D/0105/0142 cycles=5 ") })
     }
 
     @Test

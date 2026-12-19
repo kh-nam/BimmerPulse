@@ -146,7 +146,7 @@ class ReconRunner(
 
         /** Commands that leave the adapter in a non-default state until ATZ (or the restore list). */
         private val ADAPTER_SETUP_CHANGE =
-            Regex("^AT(SH[0-9A-F]+|CEA[0-9A-F]{2}|CRA[0-9A-F]+|CF[0-9A-F]+|CM[0-9A-F]+|H1|ST[0-9A-F]{2})$")
+            Regex("^AT(SH[0-9A-F]+|CEA[0-9A-F]{2}|CRA[0-9A-F]+|CF[0-9A-F]+|CM[0-9A-F]+|H1|AT[02]|ST[0-9A-F]{2})$")
         private val ERROR_LINES = setOf(
             "UNABLETOCONNECT", "CANERROR", "BUSERROR", "BUFFERFULL", "STOPPED", "FBERROR", "DATAERROR", "LVRESET"
         )
