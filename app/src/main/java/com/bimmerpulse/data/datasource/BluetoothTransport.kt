@@ -48,7 +48,13 @@ class AndroidBluetoothTransport(context: Context) : BluetoothTransport {
     @SuppressLint("MissingPermission")
     override fun createLink(address: String): ObdLink {
         val bt = adapter ?: throw IOException("Bluetooth not supported on this device")
-        bt.cancelDiscovery()
+        // Discovery slows a connect down, but cancelling it needs BLUETOOTH_SCAN on Android 12+, which this
+        // app never requests (it only uses bonded devices and never scans). Without that permission there
+        // is nothing of ours to cancel, so a refusal must not fail the connection.
+        try {
+            bt.cancelDiscovery()
+        } catch (_: SecurityException) {
+        }
         val socket = bt.getRemoteDevice(address).createRfcommSocketToServiceRecord(SPP_UUID)
         return object : ObdLink {
             override val inputStream: InputStream get() = socket.inputStream
