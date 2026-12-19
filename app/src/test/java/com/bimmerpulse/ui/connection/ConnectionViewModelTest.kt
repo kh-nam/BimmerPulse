@@ -1,0 +1,160 @@
+package com.bimmerpulse.ui.connection
+
+import com.bimmerpulse.domain.model.BluetoothDeviceModel
+import com.bimmerpulse.domain.model.ConnectionState
+import com.bimmerpulse.domain.repository.BluetoothDataSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ConnectionViewModelTest {
+
+    private lateinit var real: FakeDataSource
+    private lateinit var mock: FakeDataSource
+    private lateinit var viewModel: ConnectionViewModel
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        real = FakeDataSource("real", isMock = false)
+        mock = FakeDataSource("mock", isMock = true)
+        viewModel = ConnectionViewModel(realDataSource = real, mockDataSource = mock)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun initialState_isMockModeWithMockDevices() {
+        assertTrue(viewModel.isMockMode.value)
+        assertEquals(mock.devices, viewModel.pairedDevices.value)
+        assertTrue(viewModel.connectionState.value is ConnectionState.Disconnected)
+    }
+
+    @Test
+    fun connectDevice_usesCurrentSourceAndReflectsState() {
+        viewModel.connectDevice(mock.devices.first())
+
+        assertEquals(1, mock.connectCalls)
+        assertEquals(0, real.connectCalls)
+        assertTrue(viewModel.connectionState.value is ConnectionState.Connected)
+    }
+
+    @Test
+    fun sendTestCommand_goesToCurrentSource() {
+        viewModel.sendTestCommand("010C")
+
+        assertEquals(listOf("010C"), mock.sentCommands)
+        assertTrue(real.sentCommands.isEmpty())
+    }
+
+    @Test
+    fun incomingData_updatesLastReceivedData() {
+        mock.data.tryEmit("41 0C 1A F8\r\n>")
+
+        assertEquals("41 0C 1A F8\r\n>", viewModel.lastReceivedData.value)
+    }
+
+    @Test
+    fun toggleMockMode_disconnectsOldSourceAndSwitchesDevices() {
+        viewModel.connectDevice(mock.devices.first())
+
+        viewModel.toggleMockMode(false)
+
+        assertFalse(viewModel.isMockMode.value)
+        assertEquals(1, mock.disconnectCalls)
+        assertEquals(real.devices, viewModel.pairedDevices.value)
+        assertTrue(viewModel.connectionState.value is ConnectionState.Disconnected)
+    }
+
+    @Test
+    fun toggleMockMode_sameMode_isNoOp() {
+        viewModel.toggleMockMode(true)
+
+        assertEquals(0, mock.disconnectCalls)
+        assertEquals(0, real.disconnectCalls)
+    }
+
+    @Test
+    fun toggleMockMode_clearsLastReceivedData() {
+        mock.data.tryEmit("OK\r\n>")
+
+        viewModel.toggleMockMode(false)
+
+        assertEquals("", viewModel.lastReceivedData.value)
+    }
+
+    @Test
+    fun afterToggle_oldSourceStateAndDataAreIgnored() {
+        viewModel.toggleMockMode(false)
+
+        // The old (mock) source keeps emitting; the UI must only reflect the active (real) source.
+        mock.state.value = ConnectionState.Error("stale")
+        mock.data.tryEmit("STALE\r\n>")
+
+        assertTrue(viewModel.connectionState.value is ConnectionState.Disconnected)
+        assertEquals("", viewModel.lastReceivedData.value)
+
+        real.data.tryEmit("41 0D 50\r\n>")
+        assertEquals("41 0D 50\r\n>", viewModel.lastReceivedData.value)
+    }
+
+    @Test
+    fun connectionError_isPropagatedToUi() {
+        viewModel.toggleMockMode(false)
+
+        real.state.value = ConnectionState.Error("Connection failed")
+
+        val state = viewModel.connectionState.value
+        assertTrue(state is ConnectionState.Error)
+        assertEquals("Connection failed", (state as ConnectionState.Error).message)
+    }
+
+    private class FakeDataSource(prefix: String, private val isMock: Boolean) : BluetoothDataSource {
+        val devices = listOf(BluetoothDeviceModel("$prefix-device", "00:00:00:00:00:01", isMock = isMock))
+        val state = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
+        val data = MutableSharedFlow<String>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+        var connectCalls = 0
+        var disconnectCalls = 0
+        val sentCommands = mutableListOf<String>()
+
+        override val connectionState: Flow<ConnectionState> = state.asStateFlow()
+        override val incomingDataStream: Flow<String> = data.asSharedFlow()
+
+        override fun getPairedDevices(): List<BluetoothDeviceModel> = devices
+
+        override suspend fun connect(device: BluetoothDeviceModel): Boolean {
+            connectCalls++
+            state.value = ConnectionState.Connected(device.name, device.address, isMock)
+            return true
+        }
+
+        override suspend fun disconnect() {
+            disconnectCalls++
+            state.value = ConnectionState.Disconnected
+        }
+
+        override suspend fun sendCommand(command: String): Boolean {
+            sentCommands.add(command)
+            return true
+        }
+    }
+}
