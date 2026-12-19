@@ -1,6 +1,7 @@
 package com.bimmerpulse.ui.probe
 
 import com.bimmerpulse.data.datasource.ReadOnlyBluetoothDataSource
+import com.bimmerpulse.data.logging.LogType
 import com.bimmerpulse.data.logging.ObdSessionLogger
 import com.bimmerpulse.data.session.ObdSession
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
@@ -20,13 +21,15 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.util.zip.ZipFile
+import kotlinx.coroutines.runBlocking
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ProbeViewModelTest {
@@ -62,7 +65,7 @@ class ProbeViewModelTest {
         adapter = FakeAdapter { "OK\r\r>" }
         logger = ObdSessionLogger(File(tmp.root, "logs"))
         val session = ObdSession(ReadOnlyBluetoothDataSource(adapter))
-        viewModel = ProbeViewModel(sessionProvider = { session }, logger = logger)
+        viewModel = ProbeViewModel(sessionProvider = { session }, logger = logger, ioDispatcher = dispatcher)
     }
 
     @After
@@ -130,8 +133,41 @@ class ProbeViewModelTest {
         viewModel.addMarker("  iDrive oil temp 92 C  ")
 
         assertTrue(logText().contains("NOTE  MARK: iDrive oil temp 92 C"))
-        assertNotNull(viewModel.latestLogFile())
-        assertEquals(viewModel.latestLogFile()!!.name, viewModel.uiState.value.logFileName)
+        val state = viewModel.uiState.value
+        assertEquals(listOf(logger.currentFile), state.logFiles)
+        assertEquals(logger.currentFile!!.name, state.currentLogName)
+    }
+
+    @Test
+    fun logs_of_earlier_sessions_stay_listed_and_shareable() {
+        // A drive log from an earlier app run must not be hidden by a new session's log.
+        val oldSession = ObdSessionLogger(File(tmp.root, "logs"), clock = { 0L })
+        oldSession.log(LogType.NOTE, "drive log")
+        oldSession.currentFile!!.setLastModified(1_000L)
+
+        viewModel.addMarker("home")
+
+        val names = viewModel.uiState.value.logFiles.map { it.name }
+        assertEquals(2, names.size)
+        assertEquals(logger.currentFile!!.name, names.first())
+        assertEquals(oldSession.currentFile!!.name, names.last())
+    }
+
+    @Test
+    fun archive_zips_all_logs_into_one_file() = runBlocking {
+        ObdSessionLogger(File(tmp.root, "logs"), clock = { 0L }).log(LogType.NOTE, "drive log")
+        viewModel.addMarker("home")
+
+        val zip = viewModel.archiveAllLogs(File(tmp.root, "shared"))!!
+
+        val entries = ZipFile(zip).use { z -> z.entries().toList().map { it.name } }
+        assertEquals(2, entries.size)
+        assertTrue(entries.all { it.endsWith(".log") })
+    }
+
+    @Test
+    fun archive_returns_null_when_there_are_no_logs() = runBlocking {
+        assertNull(viewModel.archiveAllLogs(File(tmp.root, "shared")))
     }
 
     @Test

@@ -4,4 +4,6 @@
     <external-files-path name="logs" path="logs/" />
     <!-- filesDir/logs : fallback when external storage is unavailable -->
     <files-path name="logs_internal" path="logs/" />
+    <!-- cacheDir/shared : zip archive of all logs created for sharing -->
+    <cache-path name="shared" path="shared/" />
 </paths>

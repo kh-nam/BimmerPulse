@@ -27,10 +27,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,17 +43,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 private val DarkBackground = Color(0xFF121212)
 private val CardBackground = Color(0xFF1E1E1E)
 private val BmwBlue = Color(0xFF0066B1)
 private val BmwRed = Color(0xFFE2231A)
+private const val MAX_LISTED_LOGS = 10
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProbeScreen(viewModel: ProbeViewModel, onBack: () -> Unit) {
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { viewModel.refreshLogs() } // the list may have changed while away
 
     var command by rememberSaveable { mutableStateOf("") }
     var marker by rememberSaveable { mutableStateOf("") }
@@ -78,26 +83,47 @@ fun ProbeScreen(viewModel: ProbeViewModel, onBack: () -> Unit) {
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // --- Log & share ---
-            Section("Session log") {
-                Text(
-                    text = state.logFileName ?: "No log yet - it is created with the first command.",
-                    color = Color.LightGray,
-                    fontSize = 13.sp,
-                    fontFamily = FontFamily.Monospace
-                )
-                Spacer(Modifier.height(8.dp))
-                Button(
-                    onClick = {
-                        val file = viewModel.latestLogFile()
-                        if (file == null) {
-                            Toast.makeText(context, "Nothing to share yet", Toast.LENGTH_SHORT).show()
-                        } else {
-                            shareLogFile(context, file)
+            // --- Logs & share ---
+            Section("Logs (newest first)") {
+                if (state.logFiles.isEmpty()) {
+                    Text(
+                        "No log yet - it is created with the first command.",
+                        color = Color.Gray,
+                        fontSize = 13.sp
+                    )
+                } else {
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                val zip = viewModel.archiveAllLogs(shareArchiveDir(context))
+                                if (zip == null) {
+                                    Toast.makeText(context, "Nothing to share yet", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    shareZip(context, zip)
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = BmwBlue)
+                    ) { Text("Share all logs (.zip, ${state.logFiles.size} files)") }
+                    Spacer(Modifier.height(4.dp))
+                    state.logFiles.take(MAX_LISTED_LOGS).forEach { file ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    file.name + if (file.name == state.currentLogName) "  (current)" else "",
+                                    color = Color.LightGray,
+                                    fontSize = 12.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                                Text("%.1f KB".format(file.length() / 1024.0), color = Color.Gray, fontSize = 11.sp)
+                            }
+                            TextButton(onClick = { shareLogFile(context, file) }) { Text("Share", color = Color(0xFF64B5F6)) }
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = BmwBlue)
-                ) { Text("Share log") }
+                    }
+                    if (state.logFiles.size > MAX_LISTED_LOGS) {
+                        Text("... ${state.logFiles.size - MAX_LISTED_LOGS} older logs are included in the zip", color = Color.Gray, fontSize = 11.sp)
+                    }
+                }
             }
 
             state.message?.let { msg ->

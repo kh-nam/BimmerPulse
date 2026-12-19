@@ -18,26 +18,37 @@ enum class LogType(val tag: String) {
  * Appends every adapter exchange to a text file so a drive can be analysed offline.
  *
  * Line format: `<elapsed ms since app start> <TX|RX|STATE|NOTE> <text>`; header lines start with `#`.
- * The file is created lazily on the first entry (no empty files) and every line is flushed
- * immediately, so a crash or a lost Bluetooth link never loses earlier data.
+ * - The file is created lazily on the first entry (no empty files); every line is flushed
+ *   immediately, so a crash or a lost Bluetooth link never loses earlier data.
+ * - A file larger than [maxFileBytes] is continued in a new part file (`...-p2.log`).
+ * - When a session creates its first file, logs beyond the newest [maxFiles] are deleted.
  * Pure JVM (no Android dependency); never throws on I/O problems.
  */
 class ObdSessionLogger(
     private val logDir: File,
     private val headerLines: () -> List<String> = { emptyList() },
-    private val clock: () -> Long = System::currentTimeMillis
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val maxFileBytes: Long = 5L * 1024 * 1024,
+    private val maxFiles: Int = 30
 ) {
     private val startMs = clock()
     private val lock = Any()
     private var file: File? = null
+    private var part = 1
 
-    /** The file of this session, or null until something has been logged. */
+    /** The file currently written by this session, or null until something has been logged. */
     val currentFile: File? get() = synchronized(lock) { file }
 
     fun log(type: LogType, text: String) {
         synchronized(lock) {
             try {
-                val target = file ?: createFile().also { file = it }
+                val current = file
+                val target = when {
+                    current == null -> createFile(part).also { pruneOldLogs(keep = it) }
+                    current.length() >= maxFileBytes -> createFile(++part)
+                    else -> current
+                }
+                file = target
                 target.appendText(format(clock() - startMs, type, text) + "\n")
             } catch (_: IOException) {
                 // Logging must never break the app.
@@ -45,26 +56,38 @@ class ObdSessionLogger(
         }
     }
 
-    /** This session's file if it exists, otherwise the newest earlier log. */
-    fun latestLogFile(): File? = currentFile ?: logDir
-        .listFiles { f -> f.isFile && f.name.endsWith(EXTENSION) }
-        ?.maxByOrNull { it.lastModified() }
+    /** All log files, newest first. */
+    fun listLogFiles(): List<File> =
+        logDir.listFiles { f -> f.isFile && f.name.endsWith(EXTENSION) }
+            .orEmpty()
+            .sortedWith(compareByDescending<File> { it.lastModified() }.thenByDescending { it.name })
 
-    private fun createFile(): File {
+    /** This session's file if it exists, otherwise the newest earlier log. */
+    fun latestLogFile(): File? = currentFile ?: listLogFiles().firstOrNull()
+
+    private fun createFile(partNo: Int): File {
         logDir.mkdirs()
         val stamp = FILE_STAMP.format(Instant.ofEpochMilli(startMs))
-        var candidate = File(logDir, "bimmerpulse-$stamp$EXTENSION")
+        val base = if (partNo == 1) "bimmerpulse-$stamp" else "bimmerpulse-$stamp-p$partNo"
+        var candidate = File(logDir, "$base$EXTENSION")
         var n = 2
-        while (candidate.exists()) candidate = File(logDir, "bimmerpulse-$stamp-${n++}$EXTENSION")
+        while (candidate.exists()) candidate = File(logDir, "$base-${n++}$EXTENSION")
 
         val header = buildList {
-            add("# BimmerPulse OBD session log")
+            add("# BimmerPulse OBD session log${if (partNo > 1) " (part $partNo)" else ""}")
             add("# startedAt=${Instant.ofEpochMilli(startMs)}")
             headerLines().forEach { add("# ${sanitize(it)}") }
             add("# columns: elapsedMs type text   (\\r and \\n are shown literally)")
         }
         candidate.writeText(header.joinToString("\n", postfix = "\n"))
         return candidate
+    }
+
+    private fun pruneOldLogs(keep: File) {
+        listLogFiles()
+            .filter { it != keep }
+            .drop((maxFiles - 1).coerceAtLeast(0))
+            .forEach { it.delete() }
     }
 
     companion object {

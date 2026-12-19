@@ -113,6 +113,48 @@ class ObdSessionLoggerTest {
     }
 
     @Test
+    fun large_file_continues_in_a_new_part() {
+        val dir = File(tmp.root, "logs")
+        val logger = ObdSessionLogger(dir, clock = { now }, maxFileBytes = 300)
+
+        repeat(20) { logger.log(LogType.RX, "41 0C 1A F8 - line $it") }
+
+        val files = logger.listLogFiles()
+        assertTrue(files.size >= 2)
+        assertTrue(files.any { it.name.contains("-p2") })
+        assertTrue(logger.currentFile!!.readLines().first().contains("(part "))
+        // Nothing lost across parts.
+        assertEquals(20, files.sumOf { f -> dataLines(f).size })
+    }
+
+    @Test
+    fun old_logs_beyond_the_limit_are_pruned_when_a_new_session_starts() {
+        val dir = File(tmp.root, "logs")
+        val old = (1..5).map { i ->
+            File(dir.apply { mkdirs() }, "bimmerpulse-old-$i.log").apply { writeText("x"); setLastModified(i * 1_000L) }
+        }
+
+        val logger = ObdSessionLogger(dir, clock = { now }, maxFiles = 3)
+        logger.log(LogType.NOTE, "new session")
+
+        val kept = logger.listLogFiles()
+        assertEquals(3, kept.size)
+        assertEquals(logger.currentFile, kept.first())
+        // The two newest old logs survive, the three oldest are deleted.
+        assertEquals(listOf(old[4], old[3]), kept.drop(1))
+    }
+
+    @Test
+    fun listLogFiles_is_newest_first_and_ignores_other_files() {
+        val dir = File(tmp.root, "logs").apply { mkdirs() }
+        val older = File(dir, "a.log").apply { writeText("x"); setLastModified(1_000L) }
+        val newer = File(dir, "b.log").apply { writeText("x"); setLastModified(2_000L) }
+        File(dir, "notes.txt").writeText("x")
+
+        assertEquals(listOf(newer, older), logger(dir).listLogFiles())
+    }
+
+    @Test
     fun io_failure_never_throws() {
         val notADirectory = tmp.newFile("blocker")
 

@@ -3,6 +3,7 @@ package com.bimmerpulse.ui.probe
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bimmerpulse.data.filter.ForbiddenCommandException
+import com.bimmerpulse.data.logging.LogArchiver
 import com.bimmerpulse.data.logging.LogType
 import com.bimmerpulse.data.logging.ObdSessionLogger
 import com.bimmerpulse.data.probe.DidScanOutcome
@@ -10,6 +11,8 @@ import com.bimmerpulse.data.probe.DidScanner
 import com.bimmerpulse.data.session.AdapterInit
 import com.bimmerpulse.data.session.ObdSession
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,7 +21,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 
 data class ProbeUiState(
     val transcript: List<String> = emptyList(),
@@ -27,26 +33,33 @@ data class ProbeUiState(
     val isScanning: Boolean = false,
     val scanStatus: String = "",
     val foundDids: List<String> = emptyList(),
-    val logFileName: String? = null
+    /** Newest first. */
+    val logFiles: List<File> = emptyList(),
+    val currentLogName: String? = null
 )
 
 /**
- * Diagnostics: free-form (whitelisted) commands, DID range scan and log markers.
+ * Diagnostics: free-form (whitelisted) commands, DID range scan, log markers and log sharing.
  * Commands go through the shared [ObdSession] from [sessionProvider], whose source is read-only
- * wrapped, so forbidden commands are rejected there.
+ * wrapped, so forbidden commands are rejected there. File I/O runs on [ioDispatcher].
  */
 class ProbeViewModel(
     private val sessionProvider: () -> ObdSession,
     private val logger: ObdSessionLogger,
-    private val queryTimeoutMs: Long = 5_000
+    private val queryTimeoutMs: Long = 5_000,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(ProbeUiState(logFileName = logger.latestLogFile()?.name))
+    private val _uiState = MutableStateFlow(ProbeUiState())
     val uiState: StateFlow<ProbeUiState> = _uiState.asStateFlow()
 
-    // One command at a time: the adapter pairs responses with requests only by order.
-    private val mutex = Mutex()
+    // Keeps a multi-command sequence (init, PID list, scan) together; the session serializes single commands.
+    private val sequenceMutex = Mutex()
     private var scanJob: Job? = null
+
+    init {
+        refreshLogs()
+    }
 
     fun sendCommand(text: String) {
         val command = text.trim()
@@ -60,14 +73,30 @@ class ProbeViewModel(
     fun addMarker(text: String) {
         val note = text.trim()
         if (note.isEmpty()) return
-        logger.log(LogType.NOTE, "MARK: $note")
         addTranscript("# $note")
-        refreshLogName()
+        viewModelScope.launch {
+            withContext(ioDispatcher) { logger.log(LogType.NOTE, "MARK: $note") }
+            refreshLogs()
+        }
     }
 
-    fun latestLogFile(): File? = logger.latestLogFile()
-
     fun dismissMessage() = _uiState.update { it.copy(message = null) }
+
+    fun refreshLogs() {
+        viewModelScope.launch {
+            val files = withContext(ioDispatcher) { logger.listLogFiles() }
+            _uiState.update { it.copy(logFiles = files, currentLogName = logger.currentFile?.name) }
+        }
+    }
+
+    /** Zips every log into [outDir] for sharing; null if there is nothing to share. */
+    suspend fun archiveAllLogs(outDir: File): File? = withContext(ioDispatcher) {
+        val files = logger.listLogFiles()
+        if (files.isEmpty()) return@withContext null
+        val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
+        outDir.listFiles()?.forEach { it.delete() } // only the latest archive is kept
+        LogArchiver.zip(files, File(outDir, "bimmerpulse-logs-$stamp.zip"))
+    }
 
     fun startScan(startHex: String, endHex: String, delayMs: Long) {
         if (_uiState.value.isScanning) return
@@ -80,9 +109,9 @@ class ProbeViewModel(
         val pause = delayMs.coerceIn(0, 5_000)
 
         scanJob = viewModelScope.launch {
-            mutex.withLock {
+            sequenceMutex.withLock {
                 _uiState.update { it.copy(isScanning = true, message = null, foundDids = emptyList(), scanStatus = "Starting...") }
-                logger.log(LogType.NOTE, "SCAN start 22%04X..22%04X delay=%dms".format(start, end, pause))
+                note("SCAN start 22%04X..22%04X delay=%dms".format(start, end, pause))
                 try {
                     val result = DidScanner(sessionProvider(), requestDelayMs = pause).scan(start..end) { p ->
                         _uiState.update {
@@ -92,10 +121,7 @@ class ProbeViewModel(
                             )
                         }
                     }
-                    logger.log(
-                        LogType.NOTE,
-                        "SCAN end outcome=${result.outcome} scanned=${result.scanned} found=${result.found.map { it.did }}"
-                    )
+                    note("SCAN end outcome=${result.outcome} scanned=${result.scanned} found=${result.found.map { it.did }}")
                     if (result.outcome == DidScanOutcome.ADAPTER_UNRESPONSIVE) {
                         _uiState.update { it.copy(message = "Adapter stopped responding - scan aborted.") }
                     }
@@ -104,7 +130,7 @@ class ProbeViewModel(
                     throw e
                 } finally {
                     _uiState.update { it.copy(isScanning = false) }
-                    refreshLogName()
+                    refreshLogs()
                 }
             }
         }
@@ -117,7 +143,7 @@ class ProbeViewModel(
     private fun runCommands(commands: List<String>) {
         if (_uiState.value.isScanning) return
         viewModelScope.launch {
-            mutex.withLock {
+            sequenceMutex.withLock {
                 _uiState.update { it.copy(isBusy = true, message = null) }
                 try {
                     for (command in commands) {
@@ -126,11 +152,11 @@ class ProbeViewModel(
                         addTranscript(raw?.let { ObdSessionLogger.sanitize(it) } ?: "(no response)")
                     }
                 } catch (e: ForbiddenCommandException) {
-                    logger.log(LogType.NOTE, "BLOCKED: ${ObdSessionLogger.sanitize(e.command)}")
-                    _uiState.update { it.copy(message = "Blocked by the read-only whitelist (only 01xx, 22xxxx and AT...): ${e.command}") }
+                    note("BLOCKED: ${ObdSessionLogger.sanitize(e.command)}")
+                    _uiState.update { it.copy(message = "Blocked by the read-only whitelist (only 01xx, 22xxxx and allowed AT commands): ${e.command}") }
                 } finally {
                     _uiState.update { it.copy(isBusy = false) }
-                    refreshLogName()
+                    refreshLogs()
                 }
             }
         }
@@ -140,10 +166,10 @@ class ProbeViewModel(
     private fun timeoutFor(command: String): Long =
         if (ObdSession.normalize(command) == AdapterInit.WARM_UP_COMMAND) AdapterInit.PROTOCOL_TIMEOUT_MS else queryTimeoutMs
 
+    private suspend fun note(text: String) = withContext(ioDispatcher) { logger.log(LogType.NOTE, text) }
+
     private fun addTranscript(line: String) =
         _uiState.update { it.copy(transcript = (it.transcript + line).takeLast(MAX_TRANSCRIPT_LINES)) }
-
-    private fun refreshLogName() = _uiState.update { it.copy(logFileName = logger.latestLogFile()?.name) }
 
     private companion object {
         const val MAX_TRANSCRIPT_LINES = 60
