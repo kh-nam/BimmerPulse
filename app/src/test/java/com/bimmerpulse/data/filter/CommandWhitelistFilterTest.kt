@@ -130,6 +130,20 @@ class CommandWhitelistFilterTest {
     }
 
     @Test
+    fun allows_the_read_only_device_identification_commands() {
+        listOf("AT@1", "AT@2", "at@1", "AT @ 2").forEach { assertTrue(it, filter.isAllowed(it)) }
+        assertEquals("AT@1", filter.normalizeIfAllowed("at@1\r"))
+    }
+
+    @Test
+    fun the_at_sign_opens_no_other_door() {
+        // AT@3 stores a device identifier in adapter memory; '@' is meaningless outside AT commands.
+        listOf("AT@3", "AT@", "AT@12", "AT@1 FF", "01@C", "22@F186", "@1").forEach {
+            assertFalse(it, filter.isAllowed(it))
+        }
+    }
+
+    @Test
     fun normalizeIfAllowed_returns_null_for_forbidden() {
         assertNull(filter.normalizeIfAllowed("2E1003AA"))
     }

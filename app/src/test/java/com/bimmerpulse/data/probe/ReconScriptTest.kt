@@ -130,6 +130,19 @@ class ReconScriptTest {
     }
 
     @Test
+    fun the_adapter_is_identified_and_its_bmw_addressing_support_is_checked_before_any_probe() {
+        val index = steps.indexOfFirst { it.title == "Adapter capability check" }
+        val firstProbe = steps.indexOfFirst { it.title.startsWith("ECU address probe") }
+        assertTrue(index in 0 until firstProbe)
+        val step = steps[index]
+        assertEquals(ReconScript.ADAPTER_CAPABILITY_COMMANDS + restore, step.commands)
+        assertTrue("AT@1" in step.commands && "ATCEA12" in step.commands)
+        // ATI (firmware string) is asked in the step right before.
+        assertEquals("ATI", steps[index - 1].commands.first())
+        assertEquals(step.commands.filter { it in ReconScript.ADAPTER_CAPABILITY_COMMANDS }.toSet(), step.labels.keys)
+    }
+
+    @Test
     fun the_first_uds_probe_is_the_documented_dme_did() {
         assertEquals("224300", ReconScript.UDS_PROBE_COMMANDS.first())
     }

@@ -26,7 +26,8 @@ class CommandWhitelistFilter {
     fun normalizeIfAllowed(command: String): String? {
         // Only a trailing CR/LF is tolerated; an embedded one could smuggle a second command.
         val normalized = command.trimEnd('\r', '\n').filterNot { it == ' ' }.uppercase()
-        if (normalized.isEmpty() || !normalized.all { it in '0'..'9' || it in 'A'..'Z' }) return null
+        // '@' only appears in the read-only "AT@1" / "AT@2" device-identification commands.
+        if (normalized.isEmpty() || !normalized.all { it in '0'..'9' || it in 'A'..'Z' || it == '@' }) return null
 
         val allowed = when {
             normalized.startsWith("AT") -> AT_ALLOWLIST.any { it.matches(normalized.substring(2)) }
@@ -51,6 +52,8 @@ class CommandWhitelistFilter {
         /** Patterns for the part after "AT". */
         val AT_ALLOWLIST = listOf(
             "Z", "WS", "D", "I", "RV", "DP", "DPN", "AL", "NL", "CAF1",
+            // Device description / identifier (read-only strings, used to recognise clone adapters).
+            "@[12]",
             "E[01]", "L[01]", "H[01]", "S[01]", "AT[0-2]",
             // Read-only adapter status / receive handling: CAN error counters, auto receive.
             "CS", "AR",

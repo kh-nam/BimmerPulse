@@ -111,6 +111,24 @@ object ReconScript {
     /** ELM327 power-on timeout is ATST32 (0x32 * 4 ms = 200 ms). */
     const val DEFAULT_TIMEOUT_COMMAND = "ATST32"
 
+    /**
+     * Capability check of the adapter itself, to tell a cheap ELM327 clone ("V2.1" label, really v1.5) from a
+     * chip that supports BMW extended addressing. AT@1 / AT@2 name the device; the three addressing commands are
+     * the ones the 6F1 probes depend on (ATCEA needs ELM327 v1.4b or newer); ATAT2 / ATST64 are the timing
+     * commands the speed experiments use. Each answers OK on a chip that supports it and "?" on one that does not.
+     */
+    val ADAPTER_CAPABILITY_COMMANDS = listOf("AT@1", "AT@2", "ATSH6F1", "ATCEA12", "ATCRA612", AGGRESSIVE_ADAPTIVE_TIMING, "ATST64")
+
+    val ADAPTER_CAPABILITY_LABELS = mapOf(
+        "AT@1" to "device description",
+        "AT@2" to "device identifier",
+        "ATSH6F1" to "set header (needed for BMW)",
+        "ATCEA12" to "CAN extended address (needed for BMW, ELM327 >= 1.4b)",
+        "ATCRA612" to "receive address filter",
+        AGGRESSIVE_ADAPTIVE_TIMING to "adaptive timing mode 2",
+        "ATST64" to "set timeout"
+    )
+
     /** Commands that put the adapter back to its default addressing, header and timing setup. */
     val ADDRESSING_RESTORE = listOf(
         "ATCEA", "ATCRA", "ATSH7DF", "ATH0", ADAPTIVE_TIMING_DEFAULT, DEFAULT_TIMEOUT_COMMAND
@@ -123,6 +141,13 @@ object ReconScript {
     fun steps(): List<ReconStep> = buildList {
         add(ReconStep("Adapter init", AdapterInit.COMMANDS))
         add(ReconStep("Adapter info", listOf("ATI", "ATDP", "ATDPN", "ATRV")))
+        add(
+            ReconStep(
+                "Adapter capability check",
+                ADAPTER_CAPABILITY_COMMANDS + ADDRESSING_RESTORE,
+                labels = ADAPTER_CAPABILITY_LABELS
+            )
+        )
         add(ReconStep("Supported standard PIDs", SUPPORTED_PID_COMMANDS))
         add(ReconStep("Standard sensors", STANDARD_SENSOR_COMMANDS))
 
