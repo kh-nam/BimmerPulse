@@ -8,6 +8,7 @@ import com.bimmerpulse.data.logging.LogType
 import com.bimmerpulse.data.logging.ObdSessionLogger
 import com.bimmerpulse.data.probe.DidScanOutcome
 import com.bimmerpulse.data.probe.DidScanner
+import com.bimmerpulse.data.probe.ReconRunner
 import com.bimmerpulse.data.session.AdapterInit
 import com.bimmerpulse.data.session.ObdSession
 import kotlinx.coroutines.CancellationException
@@ -33,6 +34,9 @@ data class ProbeUiState(
     val isScanning: Boolean = false,
     val scanStatus: String = "",
     val foundDids: List<String> = emptyList(),
+    val isRecon: Boolean = false,
+    val reconStatus: String = "",
+    val reconResult: String? = null,
     /** Newest first. */
     val logFiles: List<File> = emptyList(),
     val currentLogName: String? = null
@@ -56,6 +60,7 @@ class ProbeViewModel(
     // Keeps a multi-command sequence (init, PID list, scan) together; the session serializes single commands.
     private val sequenceMutex = Mutex()
     private var scanJob: Job? = null
+    private var reconJob: Job? = null
 
     init {
         refreshLogs()
@@ -98,8 +103,52 @@ class ProbeViewModel(
         LogArchiver.zip(files, File(outDir, "bimmerpulse-logs-$stamp.zip"))
     }
 
+    /**
+     * Sends the fixed read-only [ReconScript] by itself and writes the story into the log, so the
+     * user only has to start it and share the log. [userNote] (car state) is logged first.
+     */
+    fun startRecon(userNote: String = "") {
+        val s = _uiState.value
+        if (s.isScanning || s.isRecon || s.isBusy) return
+        _uiState.update { it.copy(isRecon = true, message = null, reconResult = null, reconStatus = "Starting...") }
+        reconJob = viewModelScope.launch {
+            sequenceMutex.withLock {
+                try {
+                    val trimmed = userNote.trim()
+                    if (trimmed.isNotEmpty()) note("RECON note: ${ObdSessionLogger.sanitize(trimmed)}")
+                    val summary = ReconRunner(sessionProvider(), ::note).run { p ->
+                        _uiState.update {
+                            it.copy(reconStatus = "${p.done}/${p.total}  [${p.stepIndex}/${p.stepCount}] ${p.title}: ${p.command}")
+                        }
+                    }
+                    val result = if (summary.aborted) {
+                        "Aborted: the adapter stopped responding. ${summary.describe()} The log still helps - share it."
+                    } else {
+                        "Done. ${summary.describe()} Now tap 'Share all logs'."
+                    }
+                    _uiState.update { it.copy(reconResult = result) }
+                } catch (e: ForbiddenCommandException) {
+                    // Cannot happen with the vetted script; surface it rather than hide a bug.
+                    note("BLOCKED: ${ObdSessionLogger.sanitize(e.command)}")
+                    _uiState.update { it.copy(message = "Recon hit a blocked command: ${e.command}") }
+                } catch (e: CancellationException) {
+                    logger.log(LogType.NOTE, "RECON stopped by user")
+                    _uiState.update { it.copy(reconResult = "Stopped. The log so far can still be shared.") }
+                    throw e
+                } finally {
+                    _uiState.update { it.copy(isRecon = false, reconStatus = "") }
+                    refreshLogs()
+                }
+            }
+        }
+    }
+
+    fun stopRecon() {
+        reconJob?.cancel()
+    }
+
     fun startScan(startHex: String, endHex: String, delayMs: Long) {
-        if (_uiState.value.isScanning) return
+        if (_uiState.value.isScanning || _uiState.value.isRecon) return
         val start = startHex.trim().toIntOrNull(16)
         val end = endHex.trim().toIntOrNull(16)
         if (start == null || end == null || start !in 0..0xFFFF || end !in 0..0xFFFF || start > end) {
@@ -141,7 +190,7 @@ class ProbeViewModel(
     }
 
     private fun runCommands(commands: List<String>) {
-        if (_uiState.value.isScanning) return
+        if (_uiState.value.isScanning || _uiState.value.isRecon) return
         viewModelScope.launch {
             sequenceMutex.withLock {
                 _uiState.update { it.copy(isBusy = true, message = null) }

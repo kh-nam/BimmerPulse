@@ -59,6 +59,8 @@ fun ProbeScreen(viewModel: ProbeViewModel, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { viewModel.refreshLogs() } // the list may have changed while away
 
+    val idle = !state.isBusy && !state.isScanning && !state.isRecon
+    var reconNote by rememberSaveable { mutableStateOf("") }
     var command by rememberSaveable { mutableStateOf("") }
     var marker by rememberSaveable { mutableStateOf("") }
     var scanStart by rememberSaveable { mutableStateOf("1000") }
@@ -83,6 +85,49 @@ fun ProbeScreen(viewModel: ProbeViewModel, onBack: () -> Unit) {
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // --- Auto recon ---
+            Section("Auto recon (recommended)") {
+                Text(
+                    "Park with the engine running and tap Start. The app sends a fixed set of read-only " +
+                        "commands by itself (adapter info, supported PIDs, standard sensors, response speed, " +
+                        "BMW ECU probes) and records every reply in the log. Takes about 1-3 minutes. " +
+                        "Then tap 'Share all logs' and send it to me.",
+                    color = Color.Gray,
+                    fontSize = 12.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = reconNote,
+                    onValueChange = { reconNote = it },
+                    label = { Text("Car state (optional), e.g. idle, warm, 92 C") },
+                    singleLine = true,
+                    enabled = !state.isRecon,
+                    colors = fieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                if (state.isRecon) {
+                    OutlinedButton(
+                        onClick = { viewModel.stopRecon() },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BmwRed)
+                    ) { Text("Stop recon") }
+                } else {
+                    Button(
+                        onClick = { viewModel.startRecon(reconNote) },
+                        enabled = idle,
+                        colors = ButtonDefaults.buttonColors(containerColor = BmwBlue)
+                    ) { Text("Start auto recon") }
+                }
+                if (state.reconStatus.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(state.reconStatus, color = Color.LightGray, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                }
+                state.reconResult?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(it, color = Color(0xFF81C784), fontSize = 13.sp)
+                }
+            }
+
             // --- Logs & share ---
             Section("Logs (newest first)") {
                 if (state.logFiles.isEmpty()) {
@@ -136,7 +181,20 @@ fun ProbeScreen(viewModel: ProbeViewModel, onBack: () -> Unit) {
             }
 
             // --- Commands ---
-            Section("Command (read-only: 01xx, 22xxxx, AT...)") {
+            Section("Manual command (advanced)") {
+                Text(
+                    "Not needed for auto recon. Only read-only commands are accepted: 01xx (standard PID), " +
+                        "22xxxx (BMW/UDS data), and a few AT adapter commands.",
+                    color = Color.Gray,
+                    fontSize = 12.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("ATI", "ATRV", "010C", "0105").forEach { example ->
+                        OutlinedButton(onClick = { command = example }, enabled = idle) { Text(example, fontSize = 12.sp) }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = command,
                     onValueChange = { command = it },
@@ -150,13 +208,13 @@ fun ProbeScreen(viewModel: ProbeViewModel, onBack: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = { viewModel.sendCommand(command) },
-                        enabled = !state.isBusy && !state.isScanning,
+                        enabled = idle,
                         colors = ButtonDefaults.buttonColors(containerColor = BmwBlue)
                     ) { Text("Send") }
-                    OutlinedButton(onClick = { viewModel.runInit() }, enabled = !state.isBusy && !state.isScanning) {
+                    OutlinedButton(onClick = { viewModel.runInit() }, enabled = idle) {
                         Text("Init adapter")
                     }
-                    OutlinedButton(onClick = { viewModel.readSupportedPids() }, enabled = !state.isBusy && !state.isScanning) {
+                    OutlinedButton(onClick = { viewModel.readSupportedPids() }, enabled = idle) {
                         Text("Supported PIDs")
                     }
                 }
@@ -213,7 +271,7 @@ fun ProbeScreen(viewModel: ProbeViewModel, onBack: () -> Unit) {
                 } else {
                     Button(
                         onClick = { viewModel.startScan(scanStart, scanEnd, scanDelay.toLongOrNull() ?: 20L) },
-                        enabled = !state.isBusy,
+                        enabled = idle,
                         colors = ButtonDefaults.buttonColors(containerColor = BmwBlue)
                     ) { Text("Start scan") }
                 }

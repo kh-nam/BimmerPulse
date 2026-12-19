@@ -39,12 +39,13 @@
 실차 DID/환산식을 확보하기 위해 앱에서 직접 송수신을 기록하고 공유하는 기능을 추가했다.
 - `ObdSessionLogger` / `LoggingBluetoothDataSource`: 모든 TX/RX/연결상태를 파일에 즉시 기록 (MAC 마스킹, VIN 조회(Mode 09)는 화이트리스트로 차단)
 - `ProbeScreen`("Diagnostics & Log"): 자유 명령 입력(화이트리스트 적용), Init, 지원 PID 조회(0100/0120/0140/0160), 마커 메모, DID 범위 스캔(22xxxx, 중지 가능)
+- **자동 정찰(Auto recon)**: 입력할 것을 몰라도 되도록, 버튼 하나로 앱이 고정된 읽기 전용 명령 목록(어댑터 정보 → 지원 PID → 표준 센서 13종 → 응답 속도 10회 샘플 → BMW ECU 주소 후보 0x12/0x18 탐침(22F186/F187/F189, **미검증 후보**) → 어댑터 복원)을 직접 보내고 단계/명령별 판정(`RESULT ... -> DATA/NO DATA/REJECTED(?)/NEGATIVE/TIMEOUT`)과 지원 PID 해석을 로그에 남긴다. 8회 연속 무응답이면 중단, 주소를 바꾼 채 중단/취소되면 기본 주소(ATCEA/ATCRA/ATSH7DF)로 복원. VIN(22F190, Mode 09)은 절대 포함하지 않는다(테스트로 보장). 수동 명령 입력은 "Manual command (advanced)"로 격하.
 - **로그 공유**: "Share all logs (.zip)"(전체 로그를 zip 하나로) 또는 파일별 "Share" → 시스템 공유 시트(메일/메신저 등) — `FileProvider` 사용
 - 로그 관리: 파일당 5MB 초과 시 `-p2` 파트로 이어 기록, 최신 30개만 보관(새 세션 시작 시 정리)
 - 로그 위치: `/sdcard/Android/data/com.bimmerpulse/files/logs/bimmerpulse-YYYYMMDD-HHMMSS.log` (`adb pull` 가능)
 - 사용 어댑터: Wrx-mini2.1 (ELM327 V2.1 Bluetooth 클론 추정) — BMW 확장 주소 명령(`ATCEA` 등) 지원 여부는 첫 로그로 확인
 
-**현장 절차**: 주차 + 시동 ON → 앱에서 Mock 스위치 OFF → 어댑터 연결 → Diagnostics & Log → `Init adapter` → `Supported PIDs` → (계기판/iDrive 값을 보며 Marker 기록) → 필요 시 DID 스캔 → `Share all logs (.zip)`
+**현장 절차**: 주차 + 시동 ON → 앱에서 Mock 스위치 OFF → 어댑터 연결 → Diagnostics & Log → (선택: Car state 메모 입력) `Start auto recon` (1~3분) → `Share all logs (.zip)`. 필요하면 Marker 기록 / DID 스캔을 추가로 수행.
 
 ### 3-2. 실차 테스트 전 개선 (리뷰 1단계)
 | # | 문제 | 조치 |
@@ -56,7 +57,22 @@
 | 6 | `ATSP0` 탐색 지연으로 첫 질의 타임아웃 | `ATSPA6`(CAN 11bit/500k 우선, 자동 대체) + `0100` 워밍업 10초 |
 | 14 | 최신 로그 1개만 공유 가능, 로그 무한 누적 | 로그 목록·파일별 공유·zip 일괄 공유, 5MB 파트 분할, 30개 보관 |
 
-남은 리뷰 항목(5: 로그 메인스레드 I/O 일부, 7~16: UDS 다중 프레임, ATRV, 폴링 스케줄링 등)은 로그 분석 후/Step 4에서 진행.
+### 3-3. 남은 리뷰 항목 (미적용, 로그 분석 후 / Step 4에서 진행)
+| # | 항목 | 비고 |
+| :--- | :--- | :--- |
+| 5 | TX 로그가 호출 스레드에서 파일 기록 | 일부만 개선됨 (`note`는 IO 디스패처) |
+| 7 | UDS 다중 프레임(ISO-TP `0:`/`1:` 줄) 미파싱 | 긴 DID 응답 대비 |
+| 8 | 12V 배터리를 `ATRV`로도 읽기 | 자동 정찰 로그에 `ATRV` 이미 포함 |
+| 9 | 폴링 속도/우선순위 스케줄링 (N-1: 느린 센서 간헐 조회) | 자동 정찰의 응답 속도 샘플로 근거 확보 |
+| 10 | N-2 미연결 | 앱에 아직 배선 안 됨 |
+| 11 | 블루투스 꺼짐/권한 거부 UX | |
+| 12 | 매니페스트 권한 정리 (위치 권한) | |
+| 13 | PRD F-2 기기 검색/페어링/BLE | |
+| 15 | NUL 문자/헤더 ON 상태에 대한 견고성 | |
+| 16 | 주행 중(`010D`≠0) DID 스캔 차단 | 안전 |
+| - | 테마(MaterialTheme 미적용), 제목 "v1.0 (Step 1)", IME 패딩, PRD 임계값 등 | |
+
+(번호는 리뷰 당시 항목 번호이며, 1~4, 6, 14는 3-2에서 완료.)
 
 ---
 

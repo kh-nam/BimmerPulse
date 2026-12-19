@@ -183,6 +183,63 @@ class ProbeViewModelTest {
     }
 
     @Test
+    fun recon_sends_the_script_by_itself_and_logs_the_story_and_the_user_note() {
+        viewModel.startRecon("  idle, warm 92 C  ")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isRecon)
+        assertTrue(state.reconResult!!.startsWith("Done."))
+        assertTrue(state.reconResult.contains("Share all logs"))
+        assertTrue(adapter.sent.contains("ATI"))
+        assertTrue(adapter.sent.contains("22F186"))
+        assertTrue(adapter.sent.none { it.startsWith("09") || it.startsWith("2E") || it.uppercase() == "22F190" })
+        val log = logText()
+        assertTrue(log.contains("RECON note: idle, warm 92 C"))
+        assertTrue(log.contains("RECON start"))
+        assertTrue(log.contains("RECON end"))
+    }
+
+    @Test
+    fun recon_is_ignored_while_scanning_or_busy_and_blocks_manual_commands() {
+        adapter.responder = { null }
+        viewModel.sendCommand("010C") // busy: waiting for the timeout
+        assertTrue(viewModel.uiState.value.isBusy)
+
+        viewModel.startRecon()
+        assertFalse(viewModel.uiState.value.isRecon)
+
+        dispatcher.scheduler.advanceUntilIdle()
+        adapter.sent.clear()
+        adapter.responder = { "OK\r\r>" }
+        viewModel.startRecon()
+        // While recon runs, manual commands and scans are refused.
+        assertTrue(viewModel.uiState.value.isRecon)
+        val before = adapter.sent.size
+        viewModel.sendCommand("0105")
+        viewModel.startScan("1000", "1001", 0)
+        assertEquals(before, adapter.sent.size)
+        assertFalse(viewModel.uiState.value.isScanning)
+        dispatcher.scheduler.advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isRecon)
+    }
+
+    @Test
+    fun stopping_recon_logs_it_and_keeps_the_log_shareable() {
+        adapter.responder = { null } // every command times out, so the run is still going
+        viewModel.startRecon()
+        assertTrue(viewModel.uiState.value.isRecon)
+
+        viewModel.stopRecon()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isRecon)
+        assertTrue(state.reconResult!!.startsWith("Stopped"))
+        assertTrue(logText().contains("RECON stopped by user"))
+    }
+
+    @Test
     fun scan_lists_answering_dids_and_logs_a_summary() {
         adapter.responder = { cmd -> if (cmd == "221003") "62 10 03 50\r\r>" else "NO DATA\r\r>" }
 

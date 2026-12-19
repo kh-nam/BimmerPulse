@@ -27,7 +27,7 @@ app /
       ├── filter/           # CommandWhitelistFilter (Read-Only 보장)
       ├── parser/           # ObdProtocolParser (Hex -> 수치), ObdResponseFramer ('>' 기준 응답 조립)
       ├── repository/       # VehicleRepositoryImpl (폴링 루프, 재연결, 시동 꺼짐 감지)
-      ├── probe/            # DidScanner (Mode 22 범위 탐색)
+      ├── probe/            # DidScanner (Mode 22 범위 탐색), ReconScript/ReconRunner (자동 정찰), SupportedPids (지원 PID 비트마스크 해석)
       └── logging/          # ObdSessionLogger (TX/RX 파일 기록), LogArchiver (zip)
 ```
 
