@@ -120,7 +120,7 @@ class ProbeViewModelTest {
         viewModel.readSupportedPids()
 
         assertEquals(
-            listOf("ATZ", "ATE1", "ATL0", "ATH0", "ATSP0", "0100", "0120", "0140", "0160"),
+            listOf("ATZ", "ATE1", "ATL0", "ATH0", "ATSPA6", "0100", "0120", "0140", "0160"),
             adapter.sent
         )
     }

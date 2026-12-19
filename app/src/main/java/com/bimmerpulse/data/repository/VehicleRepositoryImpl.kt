@@ -1,6 +1,7 @@
 package com.bimmerpulse.data.repository
 
 import com.bimmerpulse.data.parser.ObdProtocolParser
+import com.bimmerpulse.data.session.AdapterInit
 import com.bimmerpulse.data.session.ObdSession
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
 import com.bimmerpulse.domain.model.ConnectionState
@@ -18,18 +19,17 @@ import kotlinx.coroutines.flow.flow
 /**
  * Polls the standard sensors in a loop while the returned flow is collected.
  *
- * - ELM327 is strictly request/response, so commands are sent one at a time.
+ * - All commands go through the shared [session] (serialized, echo matched).
+ * - After the adapter init, a warm-up query (0100) with a long timeout lets the adapter
+ *   detect/lock the protocol; if the vehicle doesn't answer it, polling stops with NO_RESPONSE.
  * - A cycle where no sensor answers counts as a failure; [maxFailedCycles] in a row means the
  *   vehicle stopped answering (e.g. ignition off) and polling stops (N-2).
  * - If the Bluetooth link drops, it reconnects up to [maxReconnectAttempts] times (N-2).
- *
- * All commands go through the shared [session]: serialized, echo matched, read-only.
  */
 class VehicleRepositoryImpl(
     private val session: ObdSession,
     private val pollIntervalMs: Long = 100,
     private val queryTimeoutMs: Long = 1_000,
-    private val initTimeoutMs: Long = 3_000,
     private val maxFailedCycles: Int = 3,
     private val maxReconnectAttempts: Int = 3,
     private val reconnectDelayMs: Long = 1_000,
@@ -62,7 +62,7 @@ class VehicleRepositoryImpl(
 
             var anySuccess = false
             for (command in POLLED_COMMANDS) {
-                val raw = query(command.code, queryTimeoutMs) ?: continue
+                val raw = session.query(command.code, queryTimeoutMs) ?: continue
                 val result = ObdProtocolParser.parseStandard(command.code, raw)
                 if (result is ObdParseResult.Reading) {
                     metrics = metrics.with(result.reading, clock())
@@ -92,20 +92,17 @@ class VehicleRepositoryImpl(
         return false
     }
 
-    /** Echo/linefeeds/headers off, automatic protocol. Any answer counts; ATZ is slow. */
+    /** AT setup (any answer counts; ATZ is slow), then a protocol warm-up that must succeed. */
     private suspend fun initializeAdapter(): Boolean {
-        for (command in INIT_COMMANDS) {
-            val timeout = if (command == "ATZ") initTimeoutMs else queryTimeoutMs
-            query(command, timeout) ?: return false
+        for (command in AdapterInit.COMMANDS) {
+            val timeout = if (command == "ATZ") AdapterInit.RESET_TIMEOUT_MS else queryTimeoutMs
+            session.query(command, timeout) ?: return false
         }
-        return true
+        val warmUp = session.query(AdapterInit.WARM_UP_COMMAND, AdapterInit.PROTOCOL_TIMEOUT_MS)
+        return AdapterInit.isWarmUpOk(warmUp)
     }
 
-    private suspend fun query(command: String, timeoutMs: Long): String? =
-        session.query(command, timeoutMs)
-
     private companion object {
-        val INIT_COMMANDS = listOf("ATZ", "ATE1", "ATL0", "ATH0", "ATSP0")
         val POLLED_COMMANDS = ObdCommand.entries
     }
 }

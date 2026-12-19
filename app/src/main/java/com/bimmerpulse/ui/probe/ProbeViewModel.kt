@@ -7,6 +7,7 @@ import com.bimmerpulse.data.logging.LogType
 import com.bimmerpulse.data.logging.ObdSessionLogger
 import com.bimmerpulse.data.probe.DidScanOutcome
 import com.bimmerpulse.data.probe.DidScanner
+import com.bimmerpulse.data.session.AdapterInit
 import com.bimmerpulse.data.session.ObdSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -37,7 +38,7 @@ data class ProbeUiState(
 class ProbeViewModel(
     private val sessionProvider: () -> ObdSession,
     private val logger: ObdSessionLogger,
-    private val queryTimeoutMs: Long = 3_000
+    private val queryTimeoutMs: Long = 5_000
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ProbeUiState(logFileName = logger.latestLogFile()?.name))
@@ -52,7 +53,7 @@ class ProbeViewModel(
         if (command.isNotEmpty()) runCommands(listOf(command))
     }
 
-    fun runInit() = runCommands(INIT_COMMANDS)
+    fun runInit() = runCommands(AdapterInit.COMMANDS)
 
     fun readSupportedPids() = runCommands(SUPPORTED_PID_COMMANDS)
 
@@ -121,7 +122,7 @@ class ProbeViewModel(
                 try {
                     for (command in commands) {
                         addTranscript("> $command")
-                        val raw = sessionProvider().query(command, queryTimeoutMs)
+                        val raw = sessionProvider().query(command, timeoutFor(command))
                         addTranscript(raw?.let { ObdSessionLogger.sanitize(it) } ?: "(no response)")
                     }
                 } catch (e: ForbiddenCommandException) {
@@ -135,6 +136,10 @@ class ProbeViewModel(
         }
     }
 
+    /** The first OBD request may trigger protocol detection, so it gets the long timeout. */
+    private fun timeoutFor(command: String): Long =
+        if (ObdSession.normalize(command) == AdapterInit.WARM_UP_COMMAND) AdapterInit.PROTOCOL_TIMEOUT_MS else queryTimeoutMs
+
     private fun addTranscript(line: String) =
         _uiState.update { it.copy(transcript = (it.transcript + line).takeLast(MAX_TRANSCRIPT_LINES)) }
 
@@ -142,7 +147,6 @@ class ProbeViewModel(
 
     private companion object {
         const val MAX_TRANSCRIPT_LINES = 60
-        val INIT_COMMANDS = listOf("ATZ", "ATE1", "ATL0", "ATH0", "ATSP0")
         val SUPPORTED_PID_COMMANDS = listOf("0100", "0120", "0140", "0160")
     }
 }

@@ -63,7 +63,8 @@ class MockBluetoothDataSourceImpl(
             // ELM327 ignores spaces, so "AT Z" and "ATZ" are the same command.
             val cleanCmd = command.filterNot { it.isWhitespace() }.uppercase()
             val mockResponse = when {
-                cleanCmd == "ATZ" -> "ELM327 v1.5\r\n>"
+                cleanCmd == "ATZ" || cleanCmd == "ATI" -> "ELM327 v1.5\r\n>"
+                cleanCmd == "0100" -> "41 00 BE 3F A8 13\r\n>" // supported PIDs (protocol warm-up)
                 cleanCmd.startsWith("AT") -> "OK\r\n>"
                 cleanCmd == "010C" -> "41 0C 1A F8\r\n>" // 1726 RPM
                 cleanCmd == "010D" -> "41 0D 50\r\n>"    // 80 km/h

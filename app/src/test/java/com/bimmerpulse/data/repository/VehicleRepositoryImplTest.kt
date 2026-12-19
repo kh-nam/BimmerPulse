@@ -99,7 +99,32 @@ class VehicleRepositoryImplTest {
 
         repo(adapter).observeMetrics().take(4).toList()
 
-        assertEquals(listOf("ATZ", "ATE1", "ATL0", "ATH0", "ATSP0", "010C", "010D", "0105", "0142"), adapter.sent.take(9))
+        assertEquals(
+            listOf("ATZ", "ATE1", "ATL0", "ATH0", "ATSPA6", "0100", "010C", "010D", "0105", "0142"),
+            adapter.sent.take(10)
+        )
+    }
+
+    @Test
+    fun vehicle_not_answering_the_warm_up_stops_before_polling() = runTest {
+        // Ignition off: the adapter is fine but no ECU answers.
+        val adapter = FakeAdapter(backgroundScope) { cmd -> if (cmd == "0100") "UNABLE TO CONNECT\r\r>" else healthyCar(cmd) }
+
+        val events = repo(adapter).observeMetrics().toList()
+
+        assertEquals(listOf(VehicleMetricsEvent.Stopped(StopReason.NO_RESPONSE)), events)
+        assertTrue(adapter.sent.none { it == "010C" })
+    }
+
+    @Test
+    fun slow_protocol_detection_on_warm_up_is_tolerated() = runTest {
+        // "SEARCHING..." can take seconds; the warm-up has a 10 s budget, normal queries 1 s.
+        val adapter = FakeAdapter(backgroundScope)
+        adapter.responseDelayMs = { cmd -> if (cmd == "0100") 6_000 else 10 }
+
+        val events = repo(adapter).observeMetrics().take(4).toList()
+
+        assertTrue(events.all { it is VehicleMetricsEvent.Update })
     }
 
     @Test
@@ -209,7 +234,7 @@ class VehicleRepositoryImplTest {
     @Test
     fun link_drop_triggers_reconnect_and_polling_resumes() = runTest {
         val adapter = FakeAdapter(backgroundScope)
-        adapter.dropLinkAfterCommands = 11 // init (5) + one full cycle (4) + 2 more
+        adapter.dropLinkAfterCommands = 12 // init (5) + warm-up (1) + one full cycle (4) + 2 more
 
         val events = repo(adapter).observeMetrics().take(8).toList()
 
