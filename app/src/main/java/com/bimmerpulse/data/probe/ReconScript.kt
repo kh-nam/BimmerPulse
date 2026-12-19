@@ -7,7 +7,9 @@ data class ReconStep(
     val title: String,
     val commands: List<String>,
     val repeat: Int = 1,
-    val timeoutMs: Long = 2_000
+    val timeoutMs: Long = 2_000,
+    /** Optional human meaning per command, appended to its RESULT line in the log. */
+    val labels: Map<String, String> = emptyMap()
 )
 
 /**
@@ -22,7 +24,13 @@ data class ReconStep(
  *  - turns headers on to see WHICH CAN IDs answer,
  *  - tries plain UDS 22 on the standard physical OBD ECU addresses (7E0..7E2 -> 7E8..7EA),
  *  - repeats the BMW extended-address probe with headers on and once without a receive filter,
- *  - measures whether a shorter adapter timeout (ATST) or a response count ("010C1") speeds polling up.
+ *  - measures whether a shorter adapter timeout (ATST) or a response count ("010C1") speeds polling up,
+ *  - reads a list of BMW B58 engine DIDs taken from a public, UNOFFICIAL PID list (see [BMW_DME_CANDIDATE_DIDS])
+ *    and right after it the matching standard PIDs, so the conversion formulas can be checked from the log.
+ *
+ * Public documentation of BMW F/G-series enhanced requests (ISO-TP extended addressing): request CAN ID
+ * 0x6F1, first data byte = ECU address (DME 0x12), response CAN ID 0x600 + ECU address (0x612) whose first data
+ * byte is the tester address 0xF1. That matches the ELM327 setup ATSH6F1 / ATCEA12 / ATCRA612.
  */
 object ReconScript {
 
@@ -42,8 +50,41 @@ object ReconScript {
      */
     val ECU_CANDIDATES = listOf("12" to "engine control (candidate)", "18" to "transmission control (candidate)")
 
-    /** ISO 14229 identification DIDs: ECU active session, part number, software version. */
-    val UDS_PROBE_COMMANDS = listOf("22F186", "22F187", "22F189")
+    /**
+     * First a DID that a public source documents for the BMW DME (engine coolant temperature, 224300), then the
+     * ISO 14229 identification DIDs: ECU active session, part number, software version. The first one is the
+     * best test of the addressing: a silent adapter for 224300 means the framing/addressing is wrong, while a
+     * negative response (7F 22 xx) would prove the ECU is reached and the DID is merely unsupported.
+     */
+    val UDS_PROBE_COMMANDS = listOf("224300", "22F186", "22F187", "22F189")
+
+    /**
+     * B58 engine DIDs from a public, UNOFFICIAL list (thesecretingredient.neocities.org/bmw/dme/b58). The
+     * conversion formulas on that page are NOT trusted (the page's own worked example does not add up); the
+     * recon only records the raw answers next to the standard PIDs so that formulas can be derived from the log.
+     * Each pair is (DID command, what the list says it is).
+     */
+    val BMW_DME_CANDIDATE_DIDS = listOf(
+        "224300" to "coolant temperature",
+        "224402" to "oil temperature after filter",
+        "224408" to "oil temperature unfiltered",
+        "224425" to "oil temperature in the sump",
+        "225822" to "oil temperature",
+        "224807" to "engine speed",
+        "224AB1" to "vehicle speed",
+        "224205" to "boost pressure",
+        "224A2D" to "intake manifold absolute pressure",
+        "224201" to "ambient pressure",
+        "225512" to "ambient temperature",
+        "22580F" to "intake air temperature",
+        "224AD5" to "fuel temperature",
+        "225658" to "rail pressure (filtered)",
+        "225818" to "air mass flow",
+        "225881" to "actual gear"
+    )
+
+    /** Standard PIDs read right after the DID list; same quantities as above, to calibrate the formulas. */
+    val CROSS_CHECK_COMMANDS = listOf("0105", "010C", "010D", "010B", "0133", "010F", "0146", "015C")
 
     /** Standard OBD physical request IDs and the response IDs the ECUs answer on (ISO 15765-4, 11 bit). */
     val PHYSICAL_ECUS = listOf(
@@ -116,10 +157,21 @@ object ReconScript {
         add(
             ReconStep(
                 "ECU any-reply probe 0x$anyAddress - $anyLabel",
-                listOf("ATH1", "ATSH6F1", "ATCEA$anyAddress", "ATCM000", "ATCF000", "22F186", "22F187") +
+                listOf("ATH1", "ATSH6F1", "ATCEA$anyAddress", "ATCM000", "ATCF000", "224300", "22F186") +
                     ADDRESSING_RESTORE
             )
         )
+
+        // The engine DIDs a public B58 list documents, then standard PIDs for calibration (same engine state).
+        add(
+            ReconStep(
+                "BMW DME candidate DIDs (unverified list)",
+                listOf("ATH1", "ATSH6F1", "ATCEA12", "ATCRA612") +
+                    BMW_DME_CANDIDATE_DIDS.map { it.first } + ADDRESSING_RESTORE,
+                labels = BMW_DME_CANDIDATE_DIDS.toMap()
+            )
+        )
+        add(ReconStep("Standard PID cross-check for the DIDs", CROSS_CHECK_COMMANDS))
 
         add(ReconStep("Restore adapter", AdapterInit.COMMANDS))
     }

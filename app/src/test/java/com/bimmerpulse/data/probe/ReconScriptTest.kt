@@ -87,6 +87,36 @@ class ReconScriptTest {
 
     @Test
     fun the_script_is_short_enough_to_finish_in_minutes() {
-        assertTrue(ReconScript.totalCommands in 60..220)
+        assertTrue(ReconScript.totalCommands in 60..260)
+    }
+
+    @Test
+    fun the_bmw_did_step_uses_the_documented_addressing_and_only_reads_mode_22() {
+        val step = ReconScript.steps().first { it.title.startsWith("BMW DME candidate DIDs") }
+        assertEquals(listOf("ATH1", "ATSH6F1", "ATCEA12", "ATCRA612"), step.commands.take(4))
+        val dids = step.commands.drop(4).dropLast(ReconScript.ADDRESSING_RESTORE.size)
+        assertEquals(ReconScript.BMW_DME_CANDIDATE_DIDS.map { it.first }, dids)
+        assertTrue(dids.all { Regex("^22[0-9A-F]{4}$").matches(it) })
+        assertEquals(dids.toSet(), step.labels.keys)
+        assertEquals(dids.size, dids.toSet().size)
+    }
+
+    @Test
+    fun the_oil_temperature_candidates_are_requested() {
+        val oil = ReconScript.BMW_DME_CANDIDATE_DIDS.filter { "oil" in it.second }.map { it.first }
+        assertEquals(listOf("224402", "224408", "224425", "225822"), oil)
+    }
+
+    @Test
+    fun the_did_step_is_followed_by_standard_pids_to_calibrate_the_formulas() {
+        val steps = ReconScript.steps()
+        val didIndex = steps.indexOfFirst { it.title.startsWith("BMW DME candidate DIDs") }
+        assertEquals(ReconScript.CROSS_CHECK_COMMANDS, steps[didIndex + 1].commands)
+        assertTrue("0105" in ReconScript.CROSS_CHECK_COMMANDS && "010B" in ReconScript.CROSS_CHECK_COMMANDS)
+    }
+
+    @Test
+    fun the_first_uds_probe_is_the_documented_dme_did() {
+        assertEquals("224300", ReconScript.UDS_PROBE_COMMANDS.first())
     }
 }

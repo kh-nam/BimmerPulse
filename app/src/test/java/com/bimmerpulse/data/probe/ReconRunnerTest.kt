@@ -89,6 +89,18 @@ class ReconRunnerTest {
     }
 
     @Test
+    fun labelled_commands_carry_their_meaning_in_the_result_line() = runTest {
+        val ecu = FakeEcu(backgroundScope, ::carLikeResponder)
+        val notes = mutableListOf<String>()
+        val steps = listOf(ReconStep("dids", listOf("224300", "010C"), labels = mapOf("224300" to "coolant temperature")))
+
+        ReconRunner(ObdSession(ecu), { notes.add(it) }, commandDelayMs = 0).run(steps)
+
+        assertTrue(notes.contains("RESULT 224300 -> NEGATIVE 7F2231 (coolant temperature)"))
+        assertTrue(notes.contains("RESULT 010C -> DATA"))
+    }
+
+    @Test
     fun gives_up_after_consecutive_timeouts() = runTest {
         val ecu = FakeEcu(backgroundScope) { null }
         val notes = mutableListOf<String>()

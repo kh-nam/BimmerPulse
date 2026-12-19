@@ -91,7 +91,9 @@ fun ProbeScreen(viewModel: ProbeViewModel, onBack: () -> Unit) {
                     "Park with the engine running and tap Start. The app sends a fixed set of read-only " +
                         "commands by itself (adapter info, supported PIDs, standard sensors, response speed, " +
                         "BMW ECU probes) and records every reply in the log. Takes about 1-3 minutes. " +
-                        "Then tap 'Share all logs' and send it to me.",
+                        "Then tap 'Share all logs' and send it to me. Stay in the car and do not lock it " +
+                        "or use the key fob while it runs (a public report says the alarm can trigger " +
+                        "while the engine control unit is being queried).",
                     color = Color.Gray,
                     fontSize = 12.sp
                 )

@@ -87,7 +87,10 @@ class ReconRunner(
                             else -> answered++
                         }
                         // Per-command verdicts only for single runs; the speed sample would be noise.
-                        if (step.repeat == 1) note("RESULT $command -> $verdict")
+                        if (step.repeat == 1) {
+                            val label = step.labels[command]?.let { " ($it)" }.orEmpty()
+                            note("RESULT $command -> $verdict$label")
+                        }
                         raw?.let { r -> SupportedPids.decode(command, r)?.let { supportedInStep.addAll(it) } }
 
                         consecutiveTimeouts = if (raw == null) consecutiveTimeouts + 1 else 0
