@@ -5,8 +5,13 @@ class ForbiddenCommandException(val command: String) :
 
 /**
  * Read-only guarantee: only Mode 01 (current data), Mode 22 (read data by identifier)
- * and ELM327 "AT" adapter commands may be sent. Everything else (2E write, 2F I/O control,
- * 31 routines, 10/27 sessions/security, 04 clear DTC, ...) is rejected.
+ * and an explicit allowlist of ELM327 "AT" adapter commands may be sent. Everything else
+ * (2E write, 2F I/O control, 31 routines, 10/27 sessions/security, 04 clear DTC, ...) is rejected.
+ *
+ * AT commands are allowlisted, not blocklisted, because some of them change what reaches the bus.
+ * Notably ATCAF0 (formatting off) sends the data bytes as a raw CAN frame, which would turn
+ * "0104" into an OBD "clear DTCs" request. Also excluded: ATPP (adapter NVRAM), ATWM (arbitrary
+ * periodic wake-up bytes), ATBRD/ATBRT (UART baud change), ATMA (bus flood, blocks the adapter).
  */
 class CommandWhitelistFilter {
 
@@ -19,13 +24,11 @@ class CommandWhitelistFilter {
         val normalized = command.trimEnd('\r', '\n').filterNot { it == ' ' }.uppercase()
         if (normalized.isEmpty() || !normalized.all { it in '0'..'9' || it in 'A'..'Z' }) return null
 
-        return when {
-            MODE_01.matches(normalized) -> normalized
-            MODE_22.matches(normalized) -> normalized
-            // ATPP writes the adapter's programmable parameters (non-volatile), so it is excluded.
-            normalized.startsWith("AT") && normalized.length > 2 && !normalized.startsWith("ATPP") -> normalized
-            else -> null
+        val allowed = when {
+            normalized.startsWith("AT") -> AT_ALLOWLIST.any { it.matches(normalized.substring(2)) }
+            else -> MODE_01.matches(normalized) || MODE_22.matches(normalized)
         }
+        return normalized.takeIf { allowed }
     }
 
     fun isAllowed(command: String): Boolean = normalizeIfAllowed(command) != null
@@ -37,5 +40,23 @@ class CommandWhitelistFilter {
     private companion object {
         val MODE_01 = Regex("^01[0-9A-F]{2}$")
         val MODE_22 = Regex("^22[0-9A-F]{4}$")
+
+        private const val H = "[0-9A-F]"
+
+        /** Patterns for the part after "AT". */
+        val AT_ALLOWLIST = listOf(
+            "Z", "WS", "D", "I", "RV", "DP", "DPN", "AL", "NL", "CAF1",
+            "E[01]", "L[01]", "H[01]", "S[01]", "AT[0-2]",
+            // Protocol: fixed (SP6) or automatic starting with one (SPA6); TP = try protocol.
+            "SPA?[0-9A-C]", "TPA?[0-9A-C]",
+            // Header / addressing / receive filters: they only select which ECU is asked or heard.
+            "SH(?:$H{3}|$H{6}|$H{8})",
+            "CEA(?:$H{2})?",
+            "CRA(?:$H{3}|$H{8})?",
+            "CF(?:$H{3}|$H{8})",
+            "CM(?:$H{3}|$H{8})",
+            "CP$H{2}",
+            "ST$H{2}"
+        ).map { Regex("^$it$") }
     }
 }

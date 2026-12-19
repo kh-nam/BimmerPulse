@@ -83,6 +83,34 @@ class CommandWhitelistFilterTest {
     }
 
     @Test
+    fun allows_addressing_and_protocol_commands_used_for_bmw_probing() {
+        listOf(
+            "ATSP6", "ATSPA6", "AT SP A6", "ATTPA6", "ATSH6F1", "ATSH 18 DA 12 F1", "ATSH DA12F1",
+            "ATCEA", "ATCEA12", "ATCRA", "ATCRA612", "ATCF612", "ATCM7FF", "ATST64", "ATAT1",
+            "ATRV", "ATDPN", "ATWS", "ATD", "ATH1", "ATS0", "ATCAF1", "ATE1"
+        ).forEach { assertTrue(it, filter.isAllowed(it)) }
+    }
+
+    @Test
+    fun blocks_formatting_off_which_would_send_raw_frames() {
+        // With CAF0 the data bytes become a raw CAN frame: "0104" would be OBD "clear DTCs".
+        assertFalse(filter.isAllowed("ATCAF0"))
+        assertFalse(filter.isAllowed("AT CAF 0"))
+    }
+
+    @Test
+    fun blocks_at_commands_that_send_arbitrary_bytes_or_disturb_the_link() {
+        listOf("ATWM C133F13E", "ATWM8113F13E", "ATBRD23", "ATBRT20", "ATMA", "ATMR10", "ATMT10", "ATFCSD300000")
+            .forEach { assertFalse(it, filter.isAllowed(it)) }
+    }
+
+    @Test
+    fun blocks_unknown_and_malformed_at_commands() {
+        listOf("ATXYZ", "ATSH6F", "ATSH6F12", "ATSPD", "ATST", "ATE2", "ATCEA1", "ATCRA61", "ATZZ")
+            .forEach { assertFalse(it, filter.isAllowed(it)) }
+    }
+
+    @Test
     fun normalizeIfAllowed_returns_null_for_forbidden() {
         assertNull(filter.normalizeIfAllowed("2E1003AA"))
     }
