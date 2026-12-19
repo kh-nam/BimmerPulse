@@ -10,3 +10,6 @@ build/
 .cxx
 *.apk
 *.aab
+
+# Field logs pulled from the car (contain vehicle data)
+/logs/
