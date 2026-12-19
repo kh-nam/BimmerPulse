@@ -12,6 +12,10 @@ class ForbiddenCommandException(val command: String) :
  * Notably ATCAF0 (formatting off) sends the data bytes as a raw CAN frame, which would turn
  * "0104" into an OBD "clear DTCs" request. Also excluded: ATPP (adapter NVRAM), ATWM (arbitrary
  * periodic wake-up bytes), ATBRD/ATBRT (UART baud change), ATMA (bus flood, blocks the adapter).
+ *
+ * A request may carry one trailing hex digit ("010C1", "22F1861"): the ELM327 "expected number of
+ * responses" hint. It is consumed by the adapter and never reaches the bus, so it cannot change what
+ * is asked; it only lets the adapter return after that many replies instead of waiting out the timeout.
  */
 class CommandWhitelistFilter {
 
@@ -38,8 +42,9 @@ class CommandWhitelistFilter {
         normalizeIfAllowed(command) ?: throw ForbiddenCommandException(command)
 
     private companion object {
-        val MODE_01 = Regex("^01[0-9A-F]{2}$")
-        val MODE_22 = Regex("^22[0-9A-F]{4}$")
+        // Optional last digit 1..F = expected number of responses (ELM327 v1.3+); 0 is not valid.
+        val MODE_01 = Regex("^01[0-9A-F]{2}[1-9A-F]?$")
+        val MODE_22 = Regex("^22[0-9A-F]{4}[1-9A-F]?$")
 
         private const val H = "[0-9A-F]"
 
@@ -47,6 +52,8 @@ class CommandWhitelistFilter {
         val AT_ALLOWLIST = listOf(
             "Z", "WS", "D", "I", "RV", "DP", "DPN", "AL", "NL", "CAF1",
             "E[01]", "L[01]", "H[01]", "S[01]", "AT[0-2]",
+            // Read-only adapter status / receive handling: CAN error counters, auto receive.
+            "CS", "AR",
             // Protocol: fixed (SP6) or automatic starting with one (SPA6); TP = try protocol.
             "SPA?[0-9A-C]", "TPA?[0-9A-C]",
             // Header / addressing / receive filters: they only select which ECU is asked or heard.

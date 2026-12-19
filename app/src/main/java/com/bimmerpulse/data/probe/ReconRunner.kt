@@ -35,8 +35,9 @@ data class ReconSummary(
  * via [note] (the raw TX/RX lines come from the logging data source): step headers, a verdict per
  * command, the decoded supported PIDs, response-speed statistics and a summary.
  *
- * Gives up after [maxConsecutiveTimeouts] silent commands in a row. If the ECU addressing was
- * changed and the run ends early (abort or cancellation) the adapter is put back to defaults.
+ * Gives up after [maxConsecutiveTimeouts] silent commands in a row. If the ECU addressing, header
+ * or timeout setup was changed and the run ends early (abort or cancellation) the adapter is put
+ * back to defaults.
  */
 class ReconRunner(
     private val session: ObdSession,
@@ -72,8 +73,8 @@ class ReconRunner(
                     val cycleStart = clock()
                     for (command in step.commands) {
                         onProgress(ReconProgress(index + 1, steps.size, step.title, command, done, total))
-                        if (changesAddressing(command)) addressingChanged = true
-                        if (restoresAddressing(command)) addressingChanged = false
+                        if (changesAdapterSetup(command)) addressingChanged = true
+                        if (command == "ATZ") addressingChanged = false // a full reset undoes everything
 
                         val raw = session.query(command, timeoutFor(command, step))
                         done++
@@ -107,13 +108,14 @@ class ReconRunner(
                 if (step.repeat > 1) {
                     note(
                         "SAMPLE ${step.commands.joinToString("/")} cycles=${cycleDurations.size} " +
-                            "avgCycleMs=${cycleDurations.average().toLong()} maxCycleMs=${cycleDurations.max()}"
+                            "avgCycleMs=${cycleDurations.average().toLong()} maxCycleMs=${cycleDurations.max()} " +
+                            "(${step.title})"
                     )
                 }
             }
         } finally {
             if (addressingChanged) {
-                // Aborted or cancelled while a non-default ECU address was set: restore the defaults.
+                // Aborted or cancelled while a non-default address/header/timeout was set: restore the defaults.
                 withContext(NonCancellable) {
                     ReconScript.ADDRESSING_RESTORE.forEach { runCatching { session.query(it, RESTORE_TIMEOUT_MS) } }
                     note("RECON restored default addressing")
@@ -132,17 +134,16 @@ class ReconRunner(
         else -> step.timeoutMs
     }
 
-    private fun changesAddressing(command: String) =
-        ADDRESSING_CHANGE.matches(command) && command != "ATSH7DF"
-
-    private fun restoresAddressing(command: String) = command == "ATSH7DF" || command == "ATZ"
+    private fun changesAdapterSetup(command: String) = ADAPTER_SETUP_CHANGE.matches(command)
 
     companion object {
         const val REJECTED = "REJECTED(?)"
         const val NO_DATA = "NO DATA"
         private const val RESTORE_TIMEOUT_MS = 1_000L
 
-        private val ADDRESSING_CHANGE = Regex("^AT(SH[0-9A-F]+|CEA[0-9A-F]{2}|CRA[0-9A-F]+)$")
+        /** Commands that leave the adapter in a non-default state until ATZ (or the restore list). */
+        private val ADAPTER_SETUP_CHANGE =
+            Regex("^AT(SH[0-9A-F]+|CEA[0-9A-F]{2}|CRA[0-9A-F]+|CF[0-9A-F]+|CM[0-9A-F]+|H1|ST[0-9A-F]{2})$")
         private val ERROR_LINES = setOf(
             "UNABLETOCONNECT", "CANERROR", "BUSERROR", "BUFFERFULL", "STOPPED", "FBERROR", "DATAERROR", "LVRESET"
         )

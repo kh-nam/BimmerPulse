@@ -124,8 +124,33 @@ class ReconRunnerTest {
         val summary = ReconRunner(ObdSession(ecu), { notes.add(it) }, commandDelayMs = 0, maxConsecutiveTimeouts = 1).run(steps)
 
         assertTrue(summary.aborted)
-        assertEquals(listOf("ATSH6F1", "ATCEA12", "22F186", "ATCEA", "ATCRA", "ATSH7DF"), ecu.sent)
+        assertEquals(
+            listOf("ATSH6F1", "ATCEA12", "22F186") + ReconScript.ADDRESSING_RESTORE,
+            ecu.sent
+        )
         assertTrue(notes.contains("RECON restored default addressing"))
+    }
+
+    @Test
+    fun restores_headers_and_the_timeout_too_when_aborted() = runTest {
+        val ecu = FakeEcu(backgroundScope) { cmd -> if (cmd.startsWith("01")) null else "OK\r\r>" }
+        val steps = listOf(ReconStep("speed", listOf("ATH1", "ATST19", "010C"), timeoutMs = 100))
+
+        ReconRunner(ObdSession(ecu), { }, commandDelayMs = 0, maxConsecutiveTimeouts = 1).run(steps)
+
+        assertEquals(listOf("ATH1", "ATST19", "010C") + ReconScript.ADDRESSING_RESTORE, ecu.sent)
+        assertTrue("ATH0" in ecu.sent && "ATST32" in ecu.sent)
+    }
+
+    @Test
+    fun a_full_reset_ends_the_need_to_restore() = runTest {
+        // ATZ undoes everything, so an abort afterwards must not send the restore list again.
+        val ecu = FakeEcu(backgroundScope) { cmd -> if (cmd == "0100") null else "OK\r\r>" }
+        val steps = listOf(ReconStep("s", listOf("ATSH6F1", "ATZ", "0100"), timeoutMs = 100))
+
+        ReconRunner(ObdSession(ecu), { }, commandDelayMs = 0, maxConsecutiveTimeouts = 1).run(steps)
+
+        assertEquals(listOf("ATSH6F1", "ATZ", "0100"), ecu.sent)
     }
 
     @Test

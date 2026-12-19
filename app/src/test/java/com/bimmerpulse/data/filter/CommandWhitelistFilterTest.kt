@@ -111,6 +111,25 @@ class CommandWhitelistFilterTest {
     }
 
     @Test
+    fun allows_an_expected_response_count_digit_on_mode01_and_mode22() {
+        listOf("010C1", "010c 1", "0100F", "22F1861", "22 F1 86 2").forEach { assertTrue(it, filter.isAllowed(it)) }
+        assertEquals("010C1", filter.normalizeIfAllowed("01 0c 1\r"))
+    }
+
+    @Test
+    fun the_response_count_digit_cannot_smuggle_other_modes_or_extra_bytes() {
+        // 0 is not a valid count; two extra digits would be extra request bytes; the mode stays 01/22.
+        listOf("010C0", "22F1860", "010C12", "22F18612", "04001", "2E10031", "0901", "3E001").forEach {
+            assertFalse(it, filter.isAllowed(it))
+        }
+    }
+
+    @Test
+    fun allows_read_only_status_at_commands() {
+        listOf("ATCS", "ATAR", "AT CS").forEach { assertTrue(it, filter.isAllowed(it)) }
+    }
+
+    @Test
     fun normalizeIfAllowed_returns_null_for_forbidden() {
         assertNull(filter.normalizeIfAllowed("2E1003AA"))
     }

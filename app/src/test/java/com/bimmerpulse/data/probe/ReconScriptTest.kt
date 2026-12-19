@@ -39,7 +39,54 @@ class ReconScriptTest {
     }
 
     @Test
+    fun every_physical_uds_probe_uses_headers_and_resets_the_setup_afterwards() {
+        val probes = ReconScript.steps().filter { it.title.startsWith("Physical UDS probe") }
+        assertEquals(ReconScript.PHYSICAL_ECUS.size, probes.size)
+        probes.forEach {
+            assertTrue(it.commands.first() == "ATH1")
+            assertTrue(it.commands.any { c -> c.startsWith("ATSH7E") })
+            assertTrue(it.commands.containsAll(ReconScript.UDS_PROBE_COMMANDS))
+            assertEquals(ReconScript.ADDRESSING_RESTORE, it.commands.takeLast(ReconScript.ADDRESSING_RESTORE.size))
+        }
+    }
+
+    @Test
+    fun every_step_that_changes_the_adapter_setup_restores_it() {
+        val changing = Regex("^AT(SH[0-9A-F]+|CEA[0-9A-F]{2}|CRA[0-9A-F]+|CF[0-9A-F]+|CM[0-9A-F]+|H1)$")
+        ReconScript.steps().filter { step -> step.commands.any { changing.matches(it) } }.forEach {
+            assertEquals(
+                it.title,
+                ReconScript.ADDRESSING_RESTORE,
+                it.commands.takeLast(ReconScript.ADDRESSING_RESTORE.size)
+            )
+        }
+    }
+
+    @Test
+    fun the_short_adapter_timeout_is_undone_before_the_next_experiment() {
+        val commands = allCommands
+        val short = commands.indexOf(ReconScript.SHORT_TIMEOUT_COMMAND)
+        val default = commands.indexOf(ReconScript.DEFAULT_TIMEOUT_COMMAND)
+        assertTrue(short in 0 until default)
+        // Only the (repeated) speed sample step sits in between; allCommands lists a step once.
+        assertEquals(ReconScript.SPEED_SAMPLE_COMMANDS, commands.subList(short + 1, default))
+        val sample = ReconScript.steps().first { it.title == "Response speed sample (ATST19)" }
+        assertEquals(ReconScript.SPEED_EXPERIMENT_CYCLES, sample.repeat)
+    }
+
+    @Test
+    fun measures_the_response_count_variant_of_the_speed_sample() {
+        assertTrue(allCommands.containsAll(ReconScript.SPEED_SAMPLE_ONE_RESPONSE_COMMANDS))
+        assertEquals(listOf("010C1", "010D1", "01051", "01421"), ReconScript.SPEED_SAMPLE_ONE_RESPONSE_COMMANDS)
+    }
+
+    @Test
+    fun asks_all_the_supported_pid_windows_not_just_the_first_four() {
+        assertTrue(allCommands.containsAll(listOf("0180", "01A0")))
+    }
+
+    @Test
     fun the_script_is_short_enough_to_finish_in_minutes() {
-        assertTrue(ReconScript.totalCommands in 50..200)
+        assertTrue(ReconScript.totalCommands in 60..220)
     }
 }
