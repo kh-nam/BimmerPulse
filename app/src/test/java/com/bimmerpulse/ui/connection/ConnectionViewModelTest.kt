@@ -1,10 +1,15 @@
 package com.bimmerpulse.ui.connection
 
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.bimmerpulse.data.datasource.ReadOnlyBluetoothDataSource
 import com.bimmerpulse.data.session.ObdSession
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
 import com.bimmerpulse.domain.model.ConnectionState
 import com.bimmerpulse.domain.repository.BluetoothDataSource
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.BufferOverflow
@@ -49,8 +54,22 @@ class ConnectionViewModelTest {
         mockSource: BluetoothDataSource = mock
     ) = ConnectionViewModel(
         realSession = ObdSession(realSource),
-        mockSession = ObdSession(mockSource)
+        mockSession = ObdSession(mockSource),
+        cleanupScope = CoroutineScope(dispatcher)
     )
+
+    @Test
+    fun clearingTheViewModel_releasesBothAdapters() {
+        val store = ViewModelStore()
+        val vm = ViewModelProvider(store, viewModelFactory { initializer { newViewModel() } })[ConnectionViewModel::class.java]
+        vm.connectDevice(mock.devices.first())
+
+        store.clear() // what happens when the activity finishes (back press), not on rotation
+
+        assertEquals(1, mock.disconnectCalls)
+        assertEquals(1, real.disconnectCalls)
+        assertTrue(mock.state.value is ConnectionState.Disconnected)
+    }
 
     @Test
     fun forbiddenTestCommand_isReportedInsteadOfCrashing() {

@@ -18,12 +18,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.bimmerpulse.data.datasource.AndroidBluetoothTransport
-import com.bimmerpulse.data.datasource.LoggingBluetoothDataSource
-import com.bimmerpulse.data.datasource.MockBluetoothDataSourceImpl
-import com.bimmerpulse.data.datasource.ReadOnlyBluetoothDataSource
-import com.bimmerpulse.data.datasource.RealBluetoothDataSourceImpl
-import com.bimmerpulse.data.session.ObdSession
 import com.bimmerpulse.ui.connection.ConnectionScreen
 import com.bimmerpulse.ui.connection.ConnectionViewModel
 import com.bimmerpulse.ui.probe.ProbeScreen
@@ -32,24 +26,17 @@ import com.bimmerpulse.ui.probe.ProbeViewModel
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val logger = (application as BimmerPulseApplication).sessionLogger
+        val app = application as BimmerPulseApplication
 
         setContent {
             val connectionViewModel: ConnectionViewModel = viewModel(
                 factory = viewModelFactory {
                     initializer {
-                        // Chain: Session (serialize, echo match) -> ReadOnly (whitelist) -> Logging (file) -> transport.
+                        // Sources and sessions are process-wide (owned by the Application).
                         ConnectionViewModel(
-                            realSession = ObdSession(
-                                ReadOnlyBluetoothDataSource(
-                                    LoggingBluetoothDataSource(RealBluetoothDataSourceImpl(AndroidBluetoothTransport(applicationContext)), logger, "real")
-                                )
-                            ),
-                            mockSession = ObdSession(
-                                ReadOnlyBluetoothDataSource(
-                                    LoggingBluetoothDataSource(MockBluetoothDataSourceImpl(), logger, "mock")
-                                )
-                            )
+                            realSession = app.realSession,
+                            mockSession = app.mockSession,
+                            cleanupScope = app.appScope
                         )
                     }
                 }
@@ -59,7 +46,7 @@ class MainActivity : ComponentActivity() {
                     initializer {
                         ProbeViewModel(
                             sessionProvider = { connectionViewModel.currentSession },
-                            logger = logger
+                            logger = app.sessionLogger
                         )
                     }
                 }

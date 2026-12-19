@@ -7,15 +7,21 @@ import com.bimmerpulse.data.session.ObdSession
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
 import com.bimmerpulse.domain.model.ConnectionState
 import com.bimmerpulse.domain.repository.BluetoothDataSource
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+/**
+ * @param cleanupScope outlives this ViewModel (application scope); used to release the
+ *   Bluetooth link when the screen is finished for good (back press), not on rotation.
+ */
 class ConnectionViewModel(
     private val realSession: ObdSession,
     private val mockSession: ObdSession,
+    private val cleanupScope: CoroutineScope,
     private val testCommandTimeoutMs: Long = 3_000
 ) : ViewModel() {
 
@@ -87,6 +93,15 @@ class ConnectionViewModel(
                 _lastReceivedData.value = "Blocked by the read-only whitelist: ${e.command}"
             }
         }
+    }
+
+    override fun onCleared() {
+        // viewModelScope is already cancelled here; release the adapter on the outliving scope.
+        cleanupScope.launch {
+            realSession.source.disconnect()
+            mockSession.source.disconnect()
+        }
+        super.onCleared()
     }
 
     private fun observeCurrentDataSource() {
