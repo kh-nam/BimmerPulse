@@ -1,39 +1,44 @@
 package com.bimmerpulse.data.datasource
 
-import android.annotation.SuppressLint
-import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothManager
-import android.bluetooth.BluetoothSocket
-import android.content.Context
 import com.bimmerpulse.data.parser.ObdResponseFramer
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
 import com.bimmerpulse.domain.model.ConnectionState
 import com.bimmerpulse.domain.repository.BluetoothDataSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.InputStream
-import java.io.OutputStream
-import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
+/**
+ * Bluetooth Classic (SPP) OBD adapter.
+ *
+ * Every connect/disconnect starts a new "generation". Background events (read errors, a
+ * connect finishing late) only change the state if they belong to the current generation,
+ * so a user disconnect never ends up as "Error", and a disconnect pressed while the blocking
+ * connect is in progress aborts it instead of being overwritten by "Connected".
+ */
 class RealBluetoothDataSourceImpl(
-    context: Context,
-    private val scope: CoroutineScope = CoroutineScope(Dispatchers.IO)
+    private val transport: BluetoothTransport,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : BluetoothDataSource {
 
-    private val bluetoothAdapter: BluetoothAdapter? =
-        context.applicationContext.getSystemService(BluetoothManager::class.java)?.adapter
-    private var bluetoothSocket: BluetoothSocket? = null
-    private var inputStream: InputStream? = null
-    private var outputStream: OutputStream? = null
+    private val lock = Any()
+    private val generation = AtomicInteger(0)
+    private var link: ObdLink? = null // guarded by lock
+    private var readJob: Job? = null // guarded by lock
 
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     override val connectionState: Flow<ConnectionState> = _connectionState.asStateFlow()
@@ -44,128 +49,118 @@ class RealBluetoothDataSourceImpl(
     )
     override val incomingDataStream: Flow<String> = _incomingDataStream.asSharedFlow()
 
-    private var readJob: Job? = null
+    override fun getPairedDevices(): List<BluetoothDeviceModel> = transport.pairedDevices()
 
-    companion object {
-        // Standard SPP (Serial Port Profile) UUID for OBD2 Bluetooth adapters
-        private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
-    }
-
-    @SuppressLint("MissingPermission")
-    override fun getPairedDevices(): List<BluetoothDeviceModel> {
-        val adapter = bluetoothAdapter ?: return emptyList()
-        return try {
-            adapter.bondedDevices?.map { device ->
-                BluetoothDeviceModel(
-                    name = device.name ?: "Unknown Device",
-                    address = device.address,
-                    isBonded = true,
-                    isMock = false
-                )
-            } ?: emptyList()
-        } catch (e: SecurityException) {
-            emptyList()
-        }
-    }
-
-    @SuppressLint("MissingPermission")
     override suspend fun connect(device: BluetoothDeviceModel): Boolean {
-        val adapter = bluetoothAdapter ?: run {
+        if (!transport.isSupported) {
             _connectionState.value = ConnectionState.Error("Bluetooth not supported on this device")
             return false
         }
+        val gen = synchronized(lock) {
+            generation.incrementAndGet().also { _connectionState.value = ConnectionState.Connecting(device.name) }
+        }
 
-        _connectionState.value = ConnectionState.Connecting(device.name)
-        // socket.connect() blocks, so run it off the caller's (Main) dispatcher.
-        return withContext(Dispatchers.IO) {
+        // The connect call blocks, so run it off the caller's (Main) dispatcher.
+        return withContext(ioDispatcher) {
+            closeLink() // Reconnecting after a read error must not leak the previous socket.
             try {
-                // Reconnecting after a read error must not leak the previous socket.
-                closeResources()
-                val remoteDevice = adapter.getRemoteDevice(device.address)
-                adapter.cancelDiscovery()
+                val newLink = transport.createLink(device.address)
+                val registered = synchronized(lock) {
+                    (gen == generation.get()).also { if (it) link = newLink }
+                }
+                if (!registered) {
+                    newLink.close()
+                    return@withContext false
+                }
 
-                val socket = remoteDevice.createRfcommSocketToServiceRecord(SPP_UUID)
-                socket.connect()
+                newLink.connect() // disconnect() closes the link to abort this.
 
-                bluetoothSocket = socket
-                inputStream = socket.inputStream
-                outputStream = socket.outputStream
-
-                _connectionState.value = ConnectionState.Connected(
-                    deviceName = device.name,
-                    address = device.address,
-                    isMock = false
-                )
-
-                startListeningData()
-                true
+                val stillCurrent = synchronized(lock) {
+                    (gen == generation.get()).also { current ->
+                        if (current) {
+                            _connectionState.value = ConnectionState.Connected(device.name, device.address, isMock = false)
+                            startReading(newLink, gen)
+                        }
+                    }
+                }
+                if (!stillCurrent) newLink.close()
+                stillCurrent
             } catch (e: Exception) {
-                closeResources()
-                _connectionState.value = ConnectionState.Error("Connection failed: ${e.localizedMessage}")
+                failIfCurrent(gen, "Connection failed: ${e.localizedMessage}")
                 false
             }
         }
     }
 
-    private fun startListeningData() {
-        readJob?.cancel()
-        readJob = scope.launch {
-            val buffer = ByteArray(1024)
-            val framer = ObdResponseFramer()
-
-            while (_connectionState.value is ConnectionState.Connected) {
-                try {
-                    val stream = inputStream ?: break
-                    val bytesRead = stream.read(buffer)
-                    if (bytesRead < 0) {
-                        _connectionState.value = ConnectionState.Error("Adapter closed the connection")
-                        break
-                    }
-                    if (bytesRead > 0) {
-                        // A response is complete only at the '>' prompt and may span several chunks.
-                        framer.feed(String(buffer, 0, bytesRead)).forEach { _incomingDataStream.emit(it) }
-                    }
-                } catch (e: Exception) {
-                    if (_connectionState.value is ConnectionState.Connected) {
-                        _connectionState.value = ConnectionState.Error("Data read error: ${e.localizedMessage}")
-                    }
-                    break
-                }
-            }
-        }
-    }
-
-    private fun closeResources() {
-        readJob?.cancel()
-        readJob = null
-        try {
-            inputStream?.close()
-            outputStream?.close()
-            bluetoothSocket?.close()
-        } catch (_: Exception) {
-        } finally {
-            inputStream = null
-            outputStream = null
-            bluetoothSocket = null
-        }
-    }
-
     override suspend fun disconnect() {
-        withContext(Dispatchers.IO) { closeResources() }
-        _connectionState.value = ConnectionState.Disconnected
+        // State first: when the link is closed below, the reader sees an old generation and stays quiet.
+        synchronized(lock) {
+            generation.incrementAndGet()
+            _connectionState.value = ConnectionState.Disconnected
+        }
+        withContext(ioDispatcher) { closeLink() }
     }
 
     override suspend fun sendCommand(command: String): Boolean {
-        val out = outputStream ?: return false
-        return withContext(Dispatchers.IO) {
+        val out = synchronized(lock) {
+            link?.takeIf { _connectionState.value is ConnectionState.Connected }?.outputStream
+        } ?: return false
+        return withContext(ioDispatcher) {
             try {
                 val formatted = if (command.endsWith("\r")) command else "$command\r"
-                out.write(formatted.toByteArray())
+                out.write(formatted.toByteArray(Charsets.US_ASCII))
                 out.flush()
                 true
             } catch (e: Exception) {
                 false
             }
+        }
+    }
+
+    /** Must be called holding [lock]. */
+    private fun startReading(source: ObdLink, gen: Int) {
+        readJob?.cancel()
+        readJob = scope.launch {
+            val buffer = ByteArray(1024)
+            val framer = ObdResponseFramer()
+            try {
+                val input = source.inputStream
+                while (isActive) {
+                    val bytesRead = input.read(buffer)
+                    if (bytesRead < 0) {
+                        failIfCurrent(gen, "Adapter closed the connection")
+                        break
+                    }
+                    // A response is complete only at the '>' prompt and may span several chunks.
+                    framer.feed(String(buffer, 0, bytesRead, Charsets.US_ASCII)).forEach { _incomingDataStream.emit(it) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failIfCurrent(gen, "Data read error: ${e.localizedMessage}")
+            }
+        }
+    }
+
+    /** Reports an error only if [gen] is still the active connection attempt. */
+    private fun failIfCurrent(gen: Int, message: String) {
+        val current = synchronized(lock) {
+            (gen == generation.get()).also { if (it) _connectionState.value = ConnectionState.Error(message) }
+        }
+        if (current) closeLink()
+    }
+
+    private fun closeLink() {
+        val (job, oldLink) = synchronized(lock) {
+            val pair = readJob to link
+            readJob = null
+            link = null
+            pair
+        }
+        job?.cancel()
+        try {
+            oldLink?.close()
+        } catch (_: Exception) {
         }
     }
 }

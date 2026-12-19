@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.bimmerpulse.data.datasource.AndroidBluetoothTransport
 import com.bimmerpulse.data.datasource.LoggingBluetoothDataSource
 import com.bimmerpulse.data.datasource.MockBluetoothDataSourceImpl
 import com.bimmerpulse.data.datasource.ReadOnlyBluetoothDataSource
@@ -39,7 +40,7 @@ class MainActivity : ComponentActivity() {
                         // Chain: ReadOnly (whitelist) -> Logging (TX/RX file) -> transport.
                         ConnectionViewModel(
                             realDataSource = ReadOnlyBluetoothDataSource(
-                                LoggingBluetoothDataSource(RealBluetoothDataSourceImpl(applicationContext), logger, "real")
+                                LoggingBluetoothDataSource(RealBluetoothDataSourceImpl(AndroidBluetoothTransport(applicationContext)), logger, "real")
                             ),
                             mockDataSource = ReadOnlyBluetoothDataSource(
                                 LoggingBluetoothDataSource(MockBluetoothDataSourceImpl(), logger, "mock")

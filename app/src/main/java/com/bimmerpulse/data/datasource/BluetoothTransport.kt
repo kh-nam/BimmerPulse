@@ -1,0 +1,65 @@
+package com.bimmerpulse.data.datasource
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import com.bimmerpulse.domain.model.BluetoothDeviceModel
+import java.io.Closeable
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.UUID
+
+/** One byte-stream link to an adapter (an RFCOMM socket in the app, a fake in tests). */
+interface ObdLink : Closeable {
+    val inputStream: InputStream
+    val outputStream: OutputStream
+
+    /** Blocks until connected. Calling [close] from another thread aborts it with an IOException. */
+    fun connect()
+}
+
+/** Platform access needed by [RealBluetoothDataSourceImpl]; separated so its logic is unit-testable. */
+interface BluetoothTransport {
+    val isSupported: Boolean
+    fun pairedDevices(): List<BluetoothDeviceModel>
+
+    /** Creates an unconnected link to [address]. */
+    fun createLink(address: String): ObdLink
+}
+
+class AndroidBluetoothTransport(context: Context) : BluetoothTransport {
+
+    private val adapter: BluetoothAdapter? =
+        context.applicationContext.getSystemService(BluetoothManager::class.java)?.adapter
+
+    override val isSupported: Boolean get() = adapter != null
+
+    @SuppressLint("MissingPermission")
+    override fun pairedDevices(): List<BluetoothDeviceModel> = try {
+        adapter?.bondedDevices?.map { device ->
+            BluetoothDeviceModel(name = device.name ?: "Unknown Device", address = device.address, isBonded = true)
+        }.orEmpty()
+    } catch (_: SecurityException) {
+        emptyList()
+    }
+
+    @SuppressLint("MissingPermission")
+    override fun createLink(address: String): ObdLink {
+        val bt = adapter ?: throw IOException("Bluetooth not supported on this device")
+        bt.cancelDiscovery()
+        val socket = bt.getRemoteDevice(address).createRfcommSocketToServiceRecord(SPP_UUID)
+        return object : ObdLink {
+            override val inputStream: InputStream get() = socket.inputStream
+            override val outputStream: OutputStream get() = socket.outputStream
+            override fun connect() = socket.connect()
+            override fun close() = socket.close()
+        }
+    }
+
+    private companion object {
+        // Standard SPP (Serial Port Profile) UUID used by Bluetooth Classic OBD adapters.
+        val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+    }
+}
