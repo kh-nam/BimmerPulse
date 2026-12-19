@@ -39,36 +39,45 @@
 실차 DID/환산식을 확보하기 위해 앱에서 직접 송수신을 기록하고 공유하는 기능을 추가했다.
 - `ObdSessionLogger` / `LoggingBluetoothDataSource`: 모든 TX/RX/연결상태를 파일에 즉시 기록 (MAC 마스킹, VIN 조회(Mode 09)는 화이트리스트로 차단)
 - `ProbeScreen`("Diagnostics & Log"): 자유 명령 입력(화이트리스트 적용), Init, 지원 PID 조회(0100/0120/0140/0160), 마커 메모, DID 범위 스캔(22xxxx, 중지 가능)
-- **Share log** 버튼: 시스템 공유 시트(메일/메신저 등) 표시 — `FileProvider` 사용
+- **로그 공유**: "Share all logs (.zip)"(전체 로그를 zip 하나로) 또는 파일별 "Share" → 시스템 공유 시트(메일/메신저 등) — `FileProvider` 사용
+- 로그 관리: 파일당 5MB 초과 시 `-p2` 파트로 이어 기록, 최신 30개만 보관(새 세션 시작 시 정리)
 - 로그 위치: `/sdcard/Android/data/com.bimmerpulse/files/logs/bimmerpulse-YYYYMMDD-HHMMSS.log` (`adb pull` 가능)
 - 사용 어댑터: Wrx-mini2.1 (ELM327 V2.1 Bluetooth 클론 추정) — BMW 확장 주소 명령(`ATCEA` 등) 지원 여부는 첫 로그로 확인
 
-**현장 절차**: 주차 + 시동 ON → 앱에서 Mock 스위치 OFF → 어댑터 연결 → Diagnostics & Log → `Init adapter` → `Supported PIDs` → (계기판/iDrive 값을 보며 Marker 기록) → 필요 시 DID 스캔 → `Share log`
+**현장 절차**: 주차 + 시동 ON → 앱에서 Mock 스위치 OFF → 어댑터 연결 → Diagnostics & Log → `Init adapter` → `Supported PIDs` → (계기판/iDrive 값을 보며 Marker 기록) → 필요 시 DID 스캔 → `Share all logs (.zip)`
+
+### 3-2. 실차 테스트 전 개선 (리뷰 1단계)
+| # | 문제 | 조치 |
+| :--- | :--- | :--- |
+| 1 | AT 명령 전체 허용 → `ATCAF0` + `0104`로 고장코드 삭제 가능 | AT 허용 목록 방식으로 전환 (`CAF0`, `WM`, `PP`, `BRD/BRT`, `MA` 차단) |
+| 2 | 앱 종료 후에도 소켓·읽기 스레드 잔존 | 데이터소스/세션을 Application이 단일 소유, `onCleared`에서 연결 해제 |
+| 3 | Disconnect 후 "Error" 상태 잔존, 연결 중 Disconnect 무시 | 세대(generation) 기반 상태 전이, 연결 중 링크 close로 중단 |
+| 4 | 화면별로 명령 전송 → 응답 뒤섞임, 타임아웃 후 응답 밀림 | `ObdSession`: 전역 직렬화 + 에코(ATE1) 매칭으로 늦은 응답 폐기 |
+| 6 | `ATSP0` 탐색 지연으로 첫 질의 타임아웃 | `ATSPA6`(CAN 11bit/500k 우선, 자동 대체) + `0100` 워밍업 10초 |
+| 14 | 최신 로그 1개만 공유 가능, 로그 무한 누적 | 로그 목록·파일별 공유·zip 일괄 공유, 5MB 파트 분할, 30개 보관 |
+
+남은 리뷰 항목(5: 로그 메인스레드 I/O 일부, 7~16: UDS 다중 프레임, ATRV, 폴링 스케줄링 등)은 로그 분석 후/Step 4에서 진행.
 
 ---
 
-## 4. 완료된 소스코드 구조 (Step 1)
+## 4. 현재 소스코드 구조
 ```
-/home/kihyung/work/BimmerPulse/
- ├── PRD.md
- ├── ARCHITECTURE.md
- ├── README.md
- ├── PROGRESS.md
- └── app/src/main/java/com/bimmerpulse/
-      ├── BimmerPulseApplication.kt
-      ├── MainActivity.kt
-      ├── domain/
-      │    ├── model/
-      │    │    ├── ConnectionState.kt
-      │    │    └── BluetoothDeviceModel.kt
-      │    └── repository/
-      │         └── BluetoothDataSource.kt
-      ├── data/
-      │    └── datasource/
-      │         ├── MockBluetoothDataSourceImpl.kt
-      │         └── RealBluetoothDataSourceImpl.kt
-      └── ui/
-           └── connection/
-                ├── ConnectionViewModel.kt
-                └── ConnectionScreen.kt
+app/src/main/java/com/bimmerpulse/
+ ├── BimmerPulseApplication.kt      # 데이터소스·세션·로거 단일 소유
+ ├── MainActivity.kt                # 화면 전환(연결 ↔ 진단), 권한 요청
+ ├── domain/
+ │    ├── model/                    # ConnectionState, BluetoothDeviceModel, SensorReading, SensorMetrics, ObdCommand
+ │    ├── repository/               # BluetoothDataSource, VehicleRepository
+ │    └── usecase/                  # ObserveVehicleMetricsUseCase, ConnectObdUseCase
+ ├── data/
+ │    ├── session/                  # ObdSession, AdapterInit
+ │    ├── datasource/               # Real, Mock, BluetoothTransport, ReadOnly, Logging
+ │    ├── filter/                   # CommandWhitelistFilter
+ │    ├── parser/                   # ObdProtocolParser, ObdResponseFramer
+ │    ├── repository/               # VehicleRepositoryImpl
+ │    ├── probe/                    # DidScanner
+ │    └── logging/                  # ObdSessionLogger, LogArchiver
+ └── ui/
+      ├── connection/               # ConnectionScreen, ConnectionViewModel
+      └── probe/                    # ProbeScreen, ProbeViewModel, LogSharing
 ```
