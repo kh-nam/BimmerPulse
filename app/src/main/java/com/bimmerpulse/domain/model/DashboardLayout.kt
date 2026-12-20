@@ -1,0 +1,109 @@
+package com.bimmerpulse.domain.model
+
+enum class GaugeStyle { ARC, TILE }
+
+/** A gauge the dashboard can show, with the standard PIDs it needs. */
+enum class GaugeId(val commands: List<ObdCommand>, val defaultStyle: GaugeStyle) {
+    RPM(listOf(ObdCommand.ENGINE_RPM), GaugeStyle.ARC),
+    SPEED(listOf(ObdCommand.VEHICLE_SPEED), GaugeStyle.ARC),
+    BOOST(listOf(ObdCommand.MANIFOLD_PRESSURE, ObdCommand.BAROMETRIC_PRESSURE), GaugeStyle.ARC),
+    COOLANT(listOf(ObdCommand.COOLANT_TEMP), GaugeStyle.ARC),
+    LOAD(listOf(ObdCommand.ENGINE_LOAD), GaugeStyle.TILE),
+    FUEL_RAIL(listOf(ObdCommand.FUEL_RAIL_PRESSURE), GaugeStyle.TILE),
+    BATTERY(listOf(ObdCommand.BATTERY_VOLTAGE), GaugeStyle.TILE),
+    MANIFOLD(listOf(ObdCommand.MANIFOLD_PRESSURE), GaugeStyle.TILE)
+}
+
+data class GaugeItem(val id: GaugeId, val style: GaugeStyle = id.defaultStyle)
+
+/**
+ * The gauges on the dashboard, in display order. Each gauge appears at most once.
+ * Edits return a new layout; the stored form is [encode] / [decode].
+ */
+data class DashboardLayout(val items: List<GaugeItem>) {
+    init {
+        require(items.map { it.id }.toSet().size == items.size) { "A gauge can appear only once: $items" }
+    }
+
+    val ids: List<GaugeId> get() = items.map { it.id }
+
+    /** Gauges that can still be added, in their natural order. */
+    val hidden: List<GaugeId> get() = GaugeId.entries - ids.toSet()
+
+    fun add(id: GaugeId): DashboardLayout = if (id in ids) this else copy(items = items + GaugeItem(id))
+
+    fun remove(id: GaugeId): DashboardLayout = copy(items = items.filterNot { it.id == id })
+
+    /** Moves [id] to the position [target] currently has. Unknown ids leave the layout unchanged. */
+    fun move(id: GaugeId, target: GaugeId): DashboardLayout {
+        val from = ids.indexOf(id)
+        val to = ids.indexOf(target)
+        if (from < 0 || to < 0 || from == to) return this
+        return copy(items = items.toMutableList().apply { add(to, removeAt(from)) })
+    }
+
+    /** Moves [id] one place towards the start ([delta] -1) or the end (+1); stops at the ends. */
+    fun shift(id: GaugeId, delta: Int): DashboardLayout {
+        val from = ids.indexOf(id)
+        if (from < 0) return this
+        val to = (from + delta).coerceIn(0, items.lastIndex)
+        return move(id, ids[to])
+    }
+
+    fun withStyle(id: GaugeId, style: GaugeStyle): DashboardLayout =
+        copy(items = items.map { if (it.id == id) it.copy(style = style) else it })
+
+    /**
+     * What to poll for this layout: the PIDs of the shown gauges plus [ALERT_COMMANDS], in the order of
+     * [ObdCommand.DASHBOARD] (fast sensors first).
+     */
+    fun pollCommands(): List<ObdCommand> {
+        val needed = items.flatMap { it.id.commands }.toSet() + ALERT_COMMANDS
+        return ObdCommand.DASHBOARD.filter { it in needed }
+    }
+
+    /** Average adapter queries per polling cycle, given [ObdCommand.DASHBOARD_EVERY_NTH_CYCLE]. */
+    fun averageQueriesPerCycle(): Double = pollCommands().sumOf { command ->
+        1.0 / (ObdCommand.DASHBOARD_EVERY_NTH_CYCLE[command] ?: command.everyNthCycle).coerceAtLeast(1)
+    }
+
+    /** Estimated time between two readings of an every-cycle sensor such as RPM. */
+    fun estimatedCycleMs(): Long = Math.round(averageQueriesPerCycle() * ESTIMATED_QUERY_MS)
+
+    /** e.g. "RPM:ARC,SPEED:ARC,LOAD:TILE"; an empty layout is "". */
+    fun encode(): String = items.joinToString(",") { "${it.id.name}:${it.style.name}" }
+
+    companion object {
+        /**
+         * Polled even without their gauge, so the coolant and battery alerts keep working. They are slow
+         * PIDs (every 5th / 10th cycle), so this costs ~0.3 queries per cycle.
+         */
+        val ALERT_COMMANDS: Set<ObdCommand> = setOf(ObdCommand.COOLANT_TEMP, ObdCommand.BATTERY_VOLTAGE)
+
+        /** Per query on the field-log adapter (ELM327 clone, physical addressing 7E0). */
+        const val ESTIMATED_QUERY_MS = 180L
+
+        val DEFAULT = DashboardLayout(
+            listOf(GaugeId.RPM, GaugeId.SPEED, GaugeId.BOOST, GaugeId.COOLANT, GaugeId.LOAD, GaugeId.FUEL_RAIL, GaugeId.BATTERY)
+                .map { GaugeItem(it) }
+        )
+
+        /**
+         * Reads [encode]d text. Null (never saved) gives [DEFAULT]; "" is a layout the user emptied.
+         * Unknown ids (e.g. from a newer app version) and repeated ids are skipped; an unknown style falls
+         * back to the gauge's default style.
+         */
+        fun decode(text: String?): DashboardLayout {
+            if (text == null) return DEFAULT
+            val items = text.split(',')
+                .mapNotNull { entry ->
+                    val parts = entry.trim().split(':')
+                    val id = GaugeId.entries.firstOrNull { it.name == parts[0] } ?: return@mapNotNull null
+                    val style = GaugeStyle.entries.firstOrNull { it.name == parts.getOrNull(1) } ?: id.defaultStyle
+                    GaugeItem(id, style)
+                }
+                .distinctBy { it.id }
+            return DashboardLayout(items)
+        }
+    }
+}

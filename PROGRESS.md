@@ -236,6 +236,21 @@
 3. 시동 OFF → 약 3사이클 뒤 `Stopped(NO_RESPONSE)` 표시. 어댑터 분리 → `Reconnecting` → `CONNECTION_LOST`.
 4. 대시보드를 연 상태로 Diagnostics 기능이 거부되는지, 닫은 뒤 바로 되는지.
 5. 가속 구간 부스트 값, 경고 임계값의 적절성.
+6. 대시보드 편집(3-9): 게이지를 빼면 폴링 사이클이 실제로 짧아지는지(로그의 `010C` 간격).
+
+### 3-9. 대시보드 게이지 추가/삭제/순서 변경 (2026-12-20, A안: 별도 편집 화면 + 드래그)
+**핵심**: 화면에 있는 게이지가 곧 폴링할 PID다. PID 하나가 사이클을 약 180 ms 늘리므로, 안 보는 게이지는 읽지 않는다.
+- **모델** (`domain/model/DashboardLayout.kt`, 순수 Kotlin): `GaugeId`(RPM, SPEED, BOOST, COOLANT, LOAD, FUEL_RAIL, BATTERY, MANIFOLD) × `GaugeStyle`(ARC/TILE). 리스트 순서 = 화면 순서, 게이지는 한 번만. `add/remove/move/shift/withStyle`.
+  - `pollCommands()` = 게이지들의 PID ∪ `ALERT_COMMANDS`(냉각수·전압: 게이지가 없어도 경고가 동작하도록, 사이클당 약 0.3 질의), `ObdCommand.DASHBOARD` 순서. 기본 레이아웃은 3-8과 동일한 PID를 폴링(테스트로 고정).
+  - 냉간 고회전 경고는 RPM이 필요하므로 RPM 게이지가 있을 때만 동작.
+  - 저장 형식: `"RPM:ARC,SPEED:ARC,..."`. 저장된 값 없음 → 기본 레이아웃, `""` → 사용자가 비운 레이아웃. 모르는 ID/중복은 무시(다른 앱 버전 호환).
+- **저장** (`data/settings/DataStoreDashboardLayoutRepository`): Preferences DataStore(`settings` 파일), 읽기 실패(IOException) 시 기본 레이아웃.
+- **폴링 연동** (`VehicleRepositoryImpl`): `commands`가 `() -> List<ObdCommand>`가 되어 **매 사이클 다시 읽는다** → 편집이 ATZ 재초기화 없이 다음 사이클부터 반영. 목록에 새로 들어온 PID는 주기와 상관없이 바로 조회(예: 부스트 추가 시 기압을 30사이클 기다리지 않음). 빈 목록은 “차가 응답 없음”으로 세지 않음.
+- **대시보드**: 레이아웃대로 `LazyVerticalGrid`(6열: 게이지 3칸, 타일 2칸)로 그린다. 상단 연필 버튼으로 편집. 편집 화면은 언제든 열 수 있다(처음엔 주행 중 차단을 넣었으나, Mock 데이터가 계속 움직여 편집이 불가능해 제거).
+- **편집 화면** (`DashboardEditorScreen`): 드래그 핸들로 순서 변경(햅틱, `sh.calvin.reorderable`), 행마다 Gauge/Tile 전환·제거, “Add gauge”에는 숨긴 게이지와 추가 비용(“+1 PID” / “No extra polling”), 상단에 예상 RPM 갱신 간격, Reset(확인 대화상자). 스크린리더용 Move up/down 동작.
+  - 변경은 즉시 저장(드래그는 놓을 때 한 번). 편집 화면에서도 폴링이 계속돼(`PollWhileVisible`) 돌아가면 바로 반영된 값이 보인다.
+- **의존성**: `androidx.datastore:datastore-preferences:1.1.1`, `sh.calvin.reorderable:reorderable:2.4.3`. 최신판(1.3.0 / 3.1.0)은 더 새 Kotlin/Compose를 끌어오므로 현재 툴체인(Kotlin 2.0.21, Compose BOM 2024.11, compileSdk 35)에 맞춘 버전으로 고정. 해석 결과 Compose 1.7.5 유지 확인. 툴체인을 올릴 때 함께 올릴 것.
+- 테스트: 단위 테스트 258건 통과(레이아웃 모델·DataStore(손상 파일 포함)·편집 ViewModel·동적 폴링 목록).
 
 ---
 
@@ -243,10 +258,10 @@
 ```
 app/src/main/java/com/bimmerpulse/
  ├── BimmerPulseApplication.kt      # 데이터소스·세션·로거 단일 소유
- ├── MainActivity.kt                # 화면 전환(연결 ↔ 진단), 권한 요청
+ ├── MainActivity.kt                # 화면 전환(연결 / 대시보드 / 대시보드 편집 / 진단), 권한 요청
  ├── domain/
- │    ├── model/                    # ConnectionState, BluetoothDeviceModel, SensorReading, SensorMetrics(부스트/토크 파생값), ObdCommand(CORE/EXTENDED/DASHBOARD), DashboardAlert(경고 규칙)
- │    ├── repository/               # BluetoothDataSource, VehicleRepository
+ │    ├── model/                    # ConnectionState, BluetoothDeviceModel, SensorReading, SensorMetrics(부스트/토크 파생값), ObdCommand(CORE/EXTENDED/DASHBOARD), DashboardAlert(경고 규칙), DashboardLayout(GaugeId/GaugeStyle)
+ │    ├── repository/               # BluetoothDataSource, VehicleRepository, DashboardLayoutRepository
  │    └── usecase/                  # ObserveVehicleMetricsUseCase, ConnectObdUseCase
  ├── data/
  │    ├── session/                  # ObdSession(직렬화·에코 매칭·점유), SessionUser, AdapterInit
@@ -255,10 +270,11 @@ app/src/main/java/com/bimmerpulse/
  │    ├── parser/                   # ObdProtocolParser, ObdResponseFramer
  │    ├── repository/               # VehicleRepositoryImpl
  │    ├── probe/                    # DidScanner
+ │    ├── settings/                 # DataStoreDashboardLayoutRepository
  │    └── logging/                  # ObdSessionLogger, LogArchiver
  └── ui/
       ├── common/                   # SessionMessages(세션 사용 중 안내)
       ├── connection/               # ConnectionScreen, ConnectionViewModel
-      ├── dashboard/                # DashboardScreen, DashboardViewModel, Gauges(ArcGauge/ValueTile)
+      ├── dashboard/                # DashboardScreen, DashboardViewModel, Gauges(ArcGauge/ValueTile), GaugeSpecs, DashboardEditorScreen/ViewModel
       └── probe/                    # ProbeScreen, ProbeViewModel, LogSharing
 ```

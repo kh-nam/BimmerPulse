@@ -73,6 +73,11 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
+    // Dashboard layout persistence and drag-to-reorder. Pinned to releases built for this toolchain
+    // (Kotlin 2.0, Compose 1.7 / BOM 2024.11, compileSdk 35); newer ones pull newer Compose/Kotlin.
+    implementation("androidx.datastore:datastore-preferences:1.1.1")
+    implementation("sh.calvin.reorderable:reorderable:2.4.3")
+
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 

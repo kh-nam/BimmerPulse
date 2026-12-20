@@ -23,12 +23,15 @@ import com.bimmerpulse.domain.model.ObdCommand
 import com.bimmerpulse.domain.usecase.ObserveVehicleMetricsUseCase
 import com.bimmerpulse.ui.connection.ConnectionScreen
 import com.bimmerpulse.ui.connection.ConnectionViewModel
+import com.bimmerpulse.ui.dashboard.DashboardEditorScreen
+import com.bimmerpulse.ui.dashboard.DashboardEditorViewModel
 import com.bimmerpulse.ui.dashboard.DashboardScreen
+import com.bimmerpulse.ui.dashboard.PollWhileVisible
 import com.bimmerpulse.ui.dashboard.DashboardViewModel
 import com.bimmerpulse.ui.probe.ProbeScreen
 import com.bimmerpulse.ui.probe.ProbeViewModel
 
-private enum class Screen { CONNECTION, DASHBOARD, PROBE }
+private enum class Screen { CONNECTION, DASHBOARD, DASHBOARD_EDITOR, PROBE }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,17 +66,23 @@ class MainActivity : ComponentActivity() {
                     initializer {
                         DashboardViewModel(
                             sessionProvider = { connectionViewModel.currentSession },
-                            observeMetricsFor = { session ->
+                            layoutRepository = app.dashboardLayoutRepository,
+                            observeMetricsFor = { session, commands ->
                                 ObserveVehicleMetricsUseCase(
                                     VehicleRepositoryImpl(
                                         session,
-                                        commands = ObdCommand.DASHBOARD,
+                                        commands = commands,
                                         everyNthCycleOverrides = ObdCommand.DASHBOARD_EVERY_NTH_CYCLE
                                     )
                                 )
                             }
                         )
                     }
+                }
+            )
+            val dashboardEditorViewModel: DashboardEditorViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer { DashboardEditorViewModel(app.dashboardLayoutRepository) }
                 }
             )
 
@@ -106,7 +115,17 @@ class MainActivity : ComponentActivity() {
                         screen = Screen.CONNECTION
                     }
                     BackHandler(onBack = leaveDashboard)
-                    DashboardScreen(viewModel = dashboardViewModel, onBack = leaveDashboard)
+                    DashboardScreen(
+                        viewModel = dashboardViewModel,
+                        onBack = leaveDashboard,
+                        onEditLayout = { screen = Screen.DASHBOARD_EDITOR }
+                    )
+                }
+                Screen.DASHBOARD_EDITOR -> {
+                    // Keeps polling meanwhile, so edits show on the dashboard at once (no new adapter reset).
+                    PollWhileVisible(dashboardViewModel)
+                    BackHandler { screen = Screen.DASHBOARD }
+                    DashboardEditorScreen(viewModel = dashboardEditorViewModel, onBack = { screen = Screen.DASHBOARD })
                 }
                 Screen.CONNECTION -> ConnectionScreen(
                     viewModel = connectionViewModel,

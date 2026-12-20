@@ -5,7 +5,7 @@ package com.bimmerpulse.domain.model
  *
  * Each query costs ~180 ms on the adapter of the field logs, so [CORE] (what the app polls today) is kept small.
  * [EXTENDED] sensors were seen answering on the test car (7E8) but are only polled when a screen asks for
- * them: pass the wanted list to `VehicleRepositoryImpl(commands = ...)`. Slow-changing values use
+ * them: pass the wanted list to `VehicleRepositoryImpl(commands = { ... })`. Slow-changing values use
  * [everyNthCycle] so they do not slow every cycle down.
  */
 enum class ObdCommand(val code: String, val everyNthCycle: Int = 1) {
@@ -34,8 +34,9 @@ enum class ObdCommand(val code: String, val everyNthCycle: Int = 1) {
         val EXTENDED: List<ObdCommand> = entries - CORE.toSet()
 
         /**
-         * What the dashboard polls. Torque is left out until the reference torque (648 Nm on the test car, above the
-         * B58 rating) is checked against a log under load.
+         * Every PID the dashboard can poll, in polling order (fast sensors first). The actual list is the subset its
+         * layout needs (`DashboardLayout.pollCommands`). Torque is left out until the reference torque (648 Nm on
+         * the test car, above the B58 rating) is checked against a log under load.
          */
         val DASHBOARD: List<ObdCommand> = listOf(
             ENGINE_RPM, VEHICLE_SPEED, MANIFOLD_PRESSURE, ENGINE_LOAD,

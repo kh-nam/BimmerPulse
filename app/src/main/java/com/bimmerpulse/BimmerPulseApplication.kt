@@ -1,7 +1,9 @@
 package com.bimmerpulse
 
 import android.app.Application
+import android.content.Context
 import android.os.Build
+import androidx.datastore.preferences.preferencesDataStore
 import com.bimmerpulse.data.datasource.AndroidBluetoothTransport
 import com.bimmerpulse.data.datasource.LoggingBluetoothDataSource
 import com.bimmerpulse.data.datasource.MockBluetoothDataSourceImpl
@@ -9,10 +11,15 @@ import com.bimmerpulse.data.datasource.ReadOnlyBluetoothDataSource
 import com.bimmerpulse.data.datasource.RealBluetoothDataSourceImpl
 import com.bimmerpulse.data.logging.ObdSessionLogger
 import com.bimmerpulse.data.session.ObdSession
+import com.bimmerpulse.data.settings.DataStoreDashboardLayoutRepository
+import com.bimmerpulse.domain.repository.DashboardLayoutRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import java.io.File
+
+/** One DataStore per file per process (DataStore requirement): declared once, at top level. */
+private val Context.settingsDataStore by preferencesDataStore(name = "settings")
 
 /**
  * Owns the process-wide objects: there must be exactly one adapter connection, one command
@@ -47,6 +54,10 @@ class BimmerPulseApplication : Application() {
                 LoggingBluetoothDataSource(RealBluetoothDataSourceImpl(AndroidBluetoothTransport(this)), sessionLogger, "real")
             )
         )
+    }
+
+    val dashboardLayoutRepository: DashboardLayoutRepository by lazy {
+        DataStoreDashboardLayoutRepository(settingsDataStore)
     }
 
     val mockSession: ObdSession by lazy {

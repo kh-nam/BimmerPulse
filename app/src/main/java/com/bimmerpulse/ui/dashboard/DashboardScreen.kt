@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,12 +12,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Edit
+import com.bimmerpulse.domain.model.GaugeStyle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -46,32 +51,43 @@ import com.bimmerpulse.domain.model.AlertLevel
 import com.bimmerpulse.domain.model.DashboardAlert
 import com.bimmerpulse.domain.model.DashboardAlerts
 import com.bimmerpulse.domain.model.SensorMetrics
-import com.bimmerpulse.domain.model.SensorType
 import com.bimmerpulse.domain.model.StopReason
 import java.util.Locale
 
 /**
- * Live dashboard. Polling runs only while this screen is started (visible); [onBack] should stop it right away
- * (`viewModel.stop(immediately = true)`) so diagnostics can use the adapter.
+ * Keeps the dashboard polling while the calling screen is started (visible). Used by the dashboard and its layout
+ * editor, so moving between the two keeps the poll (the stop grace bridges the switch) and edits apply live.
  */
 @Composable
-fun DashboardScreen(viewModel: DashboardViewModel, onBack: () -> Unit) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-
+fun PollWhileVisible(viewModel: DashboardViewModel) {
     LifecycleStartEffect(viewModel) {
         viewModel.start()
         onStopOrDispose { viewModel.stop() }
     }
+}
 
-    DashboardContent(state = state, onRetry = viewModel::start, onBack = onBack)
+/**
+ * Live dashboard. Polling runs only while this screen (or the layout editor) is visible; [onBack] should stop it
+ * right away (`viewModel.stop(immediately = true)`) so diagnostics can use the adapter.
+ */
+@Composable
+fun DashboardScreen(viewModel: DashboardViewModel, onBack: () -> Unit, onEditLayout: () -> Unit) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    PollWhileVisible(viewModel)
+    DashboardContent(state = state, onRetry = viewModel::start, onBack = onBack, onEditLayout = onEditLayout)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DashboardContent(state: DashboardUiState, onRetry: () -> Unit, onBack: () -> Unit) {
+fun DashboardContent(
+    state: DashboardUiState,
+    onRetry: () -> Unit,
+    onBack: () -> Unit,
+    onEditLayout: () -> Unit = {}
+) {
     val metrics = state.metrics
     val stale = state.status != DashboardStatus.Live
-    fun level(sensor: SensorType) = DashboardAlerts.levelFor(state.alerts, sensor)
+    val banner = bannerMessage(state.status)
 
     Scaffold(
         topBar = {
@@ -90,67 +106,66 @@ fun DashboardContent(state: DashboardUiState, onRetry: () -> Unit, onBack: () ->
                         }
                     }
                 },
-                actions = { StatusChip(state.status) },
+                actions = {
+                    IconButton(onClick = onEditLayout) {
+                        Icon(Icons.Filled.Edit, contentDescription = "Edit layout", tint = Color.White)
+                    }
+                    StatusChip(state.status)
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = DashboardColors.background)
             )
         },
         containerColor = DashboardColors.background
     ) { padding ->
-        Column(
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(GRID_COLUMNS),
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(padding),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            StatusBanner(state.status, onRetry = onRetry, onBack = onBack)
-            state.alerts.forEach { AlertCard(it, metrics) }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ArcGauge(
-                    label = "Engine speed", value = metrics.rpm, valueText = metrics.rpm.format(0), unit = "rpm",
-                    min = 0.0, max = 7_000.0, redlineFrom = 6_500.0, level = level(SensorType.RPM), stale = stale,
-                    modifier = Modifier.weight(1f)
-                )
-                ArcGauge(
-                    label = "Speed", value = metrics.speedKmh, valueText = metrics.speedKmh.format(0), unit = "km/h",
-                    min = 0.0, max = 260.0, stale = stale, modifier = Modifier.weight(1f)
+            if (banner != null) {
+                item(key = "banner", span = { GridItemSpan(maxLineSpan) }) {
+                    StatusBanner(state.status, banner, onRetry = onRetry, onBack = onBack)
+                }
+            }
+            items(state.alerts, key = { "alert-${it.kind}" }, span = { GridItemSpan(maxLineSpan) }) {
+                AlertCard(it, metrics)
+            }
+            items(
+                state.layout.items,
+                key = { it.id.name },
+                span = { GridItemSpan(if (it.style == GaugeStyle.ARC) ARC_SPAN else TILE_SPAN) }
+            ) { item ->
+                Gauge(item, metrics, state.alerts, stale, modifier = Modifier.animateItem())
+            }
+            if (state.layout.items.isEmpty()) {
+                item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                    Text(
+                        text = "No gauges. Tap the pencil to add some.",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(vertical = 24.dp)
+                    )
+                }
+            }
+            item(key = "footer", span = { GridItemSpan(maxLineSpan) }) {
+                Text(
+                    text = "Standard OBD-II values from the engine ECU.",
+                    color = DashboardColors.label,
+                    fontSize = 11.sp
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ArcGauge(
-                    label = "Boost", value = metrics.boostBar, valueText = metrics.boostBar.format(2), unit = "bar",
-                    min = -1.0, max = 1.5, stale = stale, modifier = Modifier.weight(1f)
-                )
-                ArcGauge(
-                    label = "Coolant", value = metrics.coolantTempC, valueText = metrics.coolantTempC.format(0), unit = "°C",
-                    min = 40.0, max = 130.0, redlineFrom = DashboardAlerts.COOLANT_WARNING_C,
-                    level = level(SensorType.COOLANT_TEMP), stale = stale, modifier = Modifier.weight(1f)
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ValueTile(
-                    label = "Load", valueText = metrics.engineLoadPercent.format(0), unit = "%",
-                    stale = stale, modifier = Modifier.weight(1f)
-                )
-                ValueTile(
-                    label = "Fuel rail", valueText = metrics.fuelRailPressureBar.format(0), unit = "bar",
-                    stale = stale, modifier = Modifier.weight(1f)
-                )
-                ValueTile(
-                    label = "Battery", valueText = metrics.batteryVoltage.format(1), unit = "V",
-                    level = level(SensorType.BATTERY_VOLTAGE), stale = stale, modifier = Modifier.weight(1f)
-                )
-            }
-            Text(
-                text = "Standard OBD-II values from the engine ECU. Boost = manifold minus barometric pressure.",
-                color = DashboardColors.label,
-                fontSize = 11.sp
-            )
         }
     }
 }
+
+/** 6 columns: an arc gauge takes half the width (3), a tile a third (2). */
+private const val GRID_COLUMNS = 6
+private const val ARC_SPAN = 3
+private const val TILE_SPAN = 2
 
 @Composable
 private fun StatusChip(status: DashboardStatus) {
@@ -168,19 +183,21 @@ private fun StatusChip(status: DashboardStatus) {
     }
 }
 
+/** What to tell the user about [status]; null when the data is live (or polling is merely paused). */
+private fun bannerMessage(status: DashboardStatus): String? = when (status) {
+    DashboardStatus.Live, DashboardStatus.Idle -> null
+    DashboardStatus.Starting -> "Initializing the adapter and waiting for the car (up to ~15 s)..."
+    DashboardStatus.Reconnecting -> "Bluetooth connection lost. Reconnecting (up to 3 tries); values below are old."
+    is DashboardStatus.Stopped -> when (status.reason) {
+        StopReason.NO_RESPONSE -> "The car stopped answering (ignition off?), so polling stopped."
+        StopReason.CONNECTION_LOST -> "The Bluetooth connection was lost and could not be restored."
+        StopReason.SESSION_BUSY -> "A diagnostics task (recon, DID scan, command) is using the adapter. Wait for it, then retry."
+    }
+}
+
 /** Explains anything other than live data, with the action that helps. */
 @Composable
-private fun StatusBanner(status: DashboardStatus, onRetry: () -> Unit, onBack: () -> Unit) {
-    val message = when (status) {
-        DashboardStatus.Live, DashboardStatus.Idle -> return
-        DashboardStatus.Starting -> "Initializing the adapter and waiting for the car (up to ~15 s)..."
-        DashboardStatus.Reconnecting -> "Bluetooth connection lost. Reconnecting (up to 3 tries); values below are old."
-        is DashboardStatus.Stopped -> when (status.reason) {
-            StopReason.NO_RESPONSE -> "The car stopped answering (ignition off?), so polling stopped."
-            StopReason.CONNECTION_LOST -> "The Bluetooth connection was lost and could not be restored."
-            StopReason.SESSION_BUSY -> "A diagnostics task (recon, DID scan, command) is using the adapter. Wait for it, then retry."
-        }
-    }
+private fun StatusBanner(status: DashboardStatus, message: String, onRetry: () -> Unit, onBack: () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = DashboardColors.card),
         shape = RoundedCornerShape(12.dp),

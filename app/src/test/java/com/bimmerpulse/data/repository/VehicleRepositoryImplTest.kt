@@ -141,7 +141,7 @@ class VehicleRepositoryImplTest {
         }
         val repo = VehicleRepositoryImpl(
             ObdSession(adapter),
-            commands = ObdCommand.CORE + ObdCommand.EXTENDED,
+            commands = { ObdCommand.CORE + ObdCommand.EXTENDED },
             clock = { 1_000L }
         )
 
@@ -353,7 +353,7 @@ class VehicleRepositoryImplTest {
         val adapter = FakeAdapter(backgroundScope)
         val repo = VehicleRepositoryImpl(
             ObdSession(adapter),
-            commands = ObdCommand.CORE,
+            commands = { ObdCommand.CORE },
             everyNthCycleOverrides = mapOf(ObdCommand.COOLANT_TEMP to 3, ObdCommand.BATTERY_VOLTAGE to 0),
             clock = { 1_000L }
         )
@@ -364,6 +364,40 @@ class VehicleRepositoryImplTest {
         assertEquals(4, adapter.sent.count { it == "010C" })
         assertEquals(2, adapter.sent.count { it == "0105" })
         assertEquals(4, adapter.sent.count { it == "0142" })
+    }
+
+    @Test
+    fun a_changed_command_list_applies_from_the_next_cycle_and_new_slow_pids_are_asked_at_once() = runTest {
+        val adapter = FakeAdapter(backgroundScope) { cmd -> if (cmd == "0133") "41 33 66\r\r>" else healthyCar(cmd) }
+        var commands = listOf(ObdCommand.ENGINE_RPM)
+        val repo = VehicleRepositoryImpl(ObdSession(adapter), commands = { commands }, clock = { 1_000L })
+
+        var events = 0
+        repo.observeMetrics().take(4).collect {
+            events++
+            if (events == 2) commands = listOf(ObdCommand.ENGINE_RPM, ObdCommand.BAROMETRIC_PRESSURE) // every 30th
+        }
+
+        val polled = adapter.sent.filter { it.startsWith("01") && it != "0100" }
+        // cycles 0, 1: RPM only; cycle 2: RPM + barometric right away (its schedule alone would wait for cycle 30)
+        assertEquals(listOf("010C", "010C", "010C", "0133"), polled.take(4))
+        assertEquals(1, polled.count { it == "0133" })
+        assertEquals(adapter.sent.indexOf("ATZ"), adapter.sent.lastIndexOf("ATZ")) // no new adapter reset
+    }
+
+    @Test
+    fun an_empty_command_list_is_not_taken_for_a_silent_car() = runTest {
+        val adapter = FakeAdapter(backgroundScope)
+        var commands = emptyList<ObdCommand>()
+        val repo = VehicleRepositoryImpl(ObdSession(adapter), commands = { commands }, clock = { 1_000L })
+        backgroundScope.launch {
+            delay(5_000) // many empty cycles (100 ms apart)
+            commands = listOf(ObdCommand.ENGINE_RPM)
+        }
+
+        val first = repo.observeMetrics().first()
+
+        assertTrue(first is VehicleMetricsEvent.Update)
     }
 
     @Test

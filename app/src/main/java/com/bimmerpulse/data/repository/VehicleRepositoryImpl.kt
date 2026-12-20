@@ -32,8 +32,12 @@ import kotlinx.coroutines.flow.flow
  */
 class VehicleRepositoryImpl(
     private val session: ObdSession,
-    /** What to poll, in order; a command with [ObdCommand.everyNthCycle] > 1 is only asked every Nth cycle. */
-    private val commands: List<ObdCommand> = ObdCommand.CORE,
+    /**
+     * What to poll, in order; a command with [ObdCommand.everyNthCycle] > 1 is only asked every Nth cycle.
+     * Read at the start of every cycle, so a changed list (e.g. the user edits the dashboard) applies from the
+     * next cycle without a new adapter reset.
+     */
+    private val commands: () -> List<ObdCommand> = { ObdCommand.CORE },
     /** Per-command "ask every Nth cycle" that replaces [ObdCommand.everyNthCycle] (e.g. a screen's own schedule). */
     private val everyNthCycleOverrides: Map<ObdCommand, Int> = emptyMap(),
     private val pollIntervalMs: Long = 100,
@@ -71,6 +75,7 @@ class VehicleRepositoryImpl(
         var metrics = SensorMetrics()
         var failedCycles = 0
         var cycle = 0
+        var previousCommands = emptySet<ObdCommand>()
 
         while (true) {
             val current = connectedDevice()
@@ -81,9 +86,16 @@ class VehicleRepositoryImpl(
                 return
             }
 
+            val cycleCommands = commands()
+            if (cycleCommands.isEmpty()) { // nothing to ask: not a sign of a silent car
+                delay(pollIntervalMs)
+                continue
+            }
             var anySuccess = false
-            for (command in commands) {
-                if (cycle % everyNthCycle(command) != 0) continue // slow-changing value: not this cycle
+            for (command in cycleCommands) {
+                // Slow-changing value: not this cycle. A command just added to the list is asked at once, so a
+                // new gauge does not wait up to N cycles for its first value.
+                if (command in previousCommands && cycle % everyNthCycle(command) != 0) continue
                 val raw = session.query(command.code, queryTimeoutMs) ?: continue
                 val result = ObdProtocolParser.parseStandard(command.code, raw)
                 if (result is ObdParseResult.Reading) {
@@ -93,6 +105,7 @@ class VehicleRepositoryImpl(
                 }
             }
 
+            previousCommands = cycleCommands.toSet()
             cycle++
             failedCycles = if (anySuccess) 0 else failedCycles + 1
             if (failedCycles >= maxFailedCycles) {

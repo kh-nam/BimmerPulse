@@ -6,10 +6,14 @@ import com.bimmerpulse.data.session.SessionUser
 import com.bimmerpulse.domain.model.AlertKind
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
 import com.bimmerpulse.domain.model.ConnectionState
+import com.bimmerpulse.domain.model.DashboardLayout
+import com.bimmerpulse.domain.model.GaugeId
+import com.bimmerpulse.domain.model.ObdCommand
 import com.bimmerpulse.domain.model.SensorMetrics
 import com.bimmerpulse.domain.model.StopReason
 import com.bimmerpulse.domain.model.VehicleMetricsEvent
 import com.bimmerpulse.domain.repository.BluetoothDataSource
+import com.bimmerpulse.domain.repository.DashboardLayoutRepository
 import com.bimmerpulse.domain.repository.VehicleRepository
 import com.bimmerpulse.domain.usecase.ObserveVehicleMetricsUseCase
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +32,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -63,11 +68,23 @@ class DashboardViewModelTest {
         }
     }
 
+    private class FakeLayoutRepository : DashboardLayoutRepository {
+        val saved = MutableStateFlow(DashboardLayout.DEFAULT)
+        override val layout: Flow<DashboardLayout> = saved
+        override suspend fun save(layout: DashboardLayout) {
+            saved.value = layout
+        }
+    }
+
     private val dispatcher = UnconfinedTestDispatcher()
     private lateinit var link: FakeLink
     private lateinit var session: ObdSession
     private lateinit var repository: FakeRepository
     private lateinit var viewModel: DashboardViewModel
+    private val layouts = FakeLayoutRepository()
+
+    /** The command list the view model handed to the poll. */
+    private var pollCommands: (() -> List<ObdCommand>)? = null
 
     @Before
     fun setUp() {
@@ -77,7 +94,11 @@ class DashboardViewModelTest {
         repository = FakeRepository()
         viewModel = DashboardViewModel(
             sessionProvider = { session },
-            observeMetricsFor = { ObserveVehicleMetricsUseCase(repository) },
+            layoutRepository = layouts,
+            observeMetricsFor = { _, commands ->
+                pollCommands = commands
+                ObserveVehicleMetricsUseCase(repository)
+            },
             stopGraceMs = 5_000
         )
     }
@@ -172,7 +193,8 @@ class DashboardViewModelTest {
     fun with_the_real_repository_polling_holds_the_session_until_stopped() = runTest(dispatcher) {
         val vm = DashboardViewModel(
             sessionProvider = { session },
-            observeMetricsFor = { ObserveVehicleMetricsUseCase(VehicleRepositoryImpl(it)) }
+            layoutRepository = layouts,
+            observeMetricsFor = { session, commands -> ObserveVehicleMetricsUseCase(VehicleRepositoryImpl(session, commands)) }
         )
 
         vm.start() // the adapter never answers: stuck in the ATZ wait
@@ -187,7 +209,8 @@ class DashboardViewModelTest {
     fun diagnostics_holding_the_adapter_stop_polling_with_session_busy() = runTest(dispatcher) {
         val vm = DashboardViewModel(
             sessionProvider = { session },
-            observeMetricsFor = { ObserveVehicleMetricsUseCase(VehicleRepositoryImpl(it)) }
+            layoutRepository = layouts,
+            observeMetricsFor = { session, commands -> ObserveVehicleMetricsUseCase(VehicleRepositoryImpl(session, commands)) }
         )
         session.claim(SessionUser.DIAGNOSTICS)
 
@@ -204,5 +227,30 @@ class DashboardViewModelTest {
         viewModel.start()
 
         assertTrue(viewModel.uiState.value.isMock)
+    }
+
+    @Test
+    fun the_saved_layout_is_shown_and_decides_what_is_polled_while_running() = runTest(dispatcher) {
+        layouts.saved.value = DashboardLayout.DEFAULT.remove(GaugeId.BOOST)
+        viewModel.start()
+        assertEquals(layouts.saved.value, viewModel.uiState.value.layout)
+        assertFalse(ObdCommand.MANIFOLD_PRESSURE in pollCommands!!())
+
+        layouts.saved.value = layouts.saved.value.add(GaugeId.BOOST) // edited while polling
+
+        assertEquals(GaugeId.BOOST, viewModel.uiState.value.layout.ids.last())
+        assertTrue(ObdCommand.MANIFOLD_PRESSURE in pollCommands!!())
+        assertEquals(1, repository.collections) // applied without restarting the poll
+    }
+
+    @Test
+    fun restarting_keeps_the_layout() = runTest(dispatcher) {
+        layouts.saved.value = DashboardLayout(emptyList())
+        viewModel.start()
+        repository.events.emit(VehicleMetricsEvent.Stopped(StopReason.NO_RESPONSE))
+
+        viewModel.start()
+
+        assertEquals(DashboardLayout(emptyList()), viewModel.uiState.value.layout)
     }
 }

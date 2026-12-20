@@ -6,9 +6,12 @@ import com.bimmerpulse.data.session.ObdSession
 import com.bimmerpulse.domain.model.ConnectionState
 import com.bimmerpulse.domain.model.DashboardAlert
 import com.bimmerpulse.domain.model.DashboardAlerts
+import com.bimmerpulse.domain.model.DashboardLayout
+import com.bimmerpulse.domain.model.ObdCommand
 import com.bimmerpulse.domain.model.SensorMetrics
 import com.bimmerpulse.domain.model.StopReason
 import com.bimmerpulse.domain.model.VehicleMetricsEvent
+import com.bimmerpulse.domain.repository.DashboardLayoutRepository
 import com.bimmerpulse.domain.usecase.ObserveVehicleMetricsUseCase
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -40,7 +43,8 @@ data class DashboardUiState(
     val metrics: SensorMetrics = SensorMetrics(),
     /** Most severe first. */
     val alerts: List<DashboardAlert> = emptyList(),
-    val isMock: Boolean = false
+    val isMock: Boolean = false,
+    val layout: DashboardLayout = DashboardLayout.DEFAULT
 )
 
 /**
@@ -48,18 +52,27 @@ data class DashboardUiState(
  * when it is hidden, so the adapter is free for diagnostics otherwise.
  *
  * @param sessionProvider the session of the current mode (mock or real), read on every [start].
- * @param observeMetricsFor builds the polling use case for a session (the dashboard's PID list and schedule).
+ * @param layoutRepository the saved layout: what is shown, and so what is polled.
+ * @param observeMetricsFor builds the polling use case for a session and a command list that the poll reads every
+ *   cycle (it follows layout changes without a new adapter reset).
  * @param stopGraceMs a [stop] only takes effect after this delay, and a [start] within it keeps the running poll.
  *   A rotation or a quick app switch then does not cost a new adapter reset and warm-up (several seconds).
  */
 class DashboardViewModel(
     private val sessionProvider: () -> ObdSession,
-    private val observeMetricsFor: (ObdSession) -> ObserveVehicleMetricsUseCase,
+    layoutRepository: DashboardLayoutRepository,
+    private val observeMetricsFor: (ObdSession, () -> List<ObdCommand>) -> ObserveVehicleMetricsUseCase,
     private val stopGraceMs: Long = 5_000
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DashboardUiState())
     val uiState: StateFlow<DashboardUiState> = _uiState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            layoutRepository.layout.collect { layout -> _uiState.update { it.copy(layout = layout) } }
+        }
+    }
 
     private var pollJob: Job? = null
 
@@ -74,7 +87,7 @@ class DashboardViewModel(
         if (pollJob?.isActive == true) return
         val session = sessionProvider()
         val previous = stoppedJob
-        _uiState.value = DashboardUiState(status = DashboardStatus.Starting)
+        _uiState.update { DashboardUiState(status = DashboardStatus.Starting, isMock = it.isMock, layout = it.layout) }
 
         pollJob = viewModelScope.launch {
             previous?.join() // its claim on the session is released only when its cancellation completes
@@ -82,7 +95,7 @@ class DashboardViewModel(
                 session.source.connectionState.collect { link -> onLinkState(link) }
             }
             try {
-                observeMetricsFor(session)().collect { event ->
+                observeMetricsFor(session) { _uiState.value.layout.pollCommands() }().collect { event ->
                     when (event) {
                         is VehicleMetricsEvent.Update -> _uiState.update {
                             it.copy(
