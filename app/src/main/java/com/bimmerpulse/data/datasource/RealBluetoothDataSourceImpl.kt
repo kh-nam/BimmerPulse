@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,7 +33,10 @@ import java.util.concurrent.atomic.AtomicInteger
 class RealBluetoothDataSourceImpl(
     private val transport: BluetoothTransport,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val maxConnectAttempts: Int = 3,
+    private val retryDelayMs: Long = 1_000,
+    private val clockMs: () -> Long = System::currentTimeMillis
 ) : BluetoothDataSource {
 
     private val lock = Any()
@@ -62,35 +66,57 @@ class RealBluetoothDataSourceImpl(
 
         // The connect call blocks, so run it off the caller's (Main) dispatcher.
         return withContext(ioDispatcher) {
-            closeLink() // Reconnecting after a read error must not leak the previous socket.
-            try {
-                val newLink = transport.createLink(device.address)
-                val registered = synchronized(lock) {
-                    (gen == generation.get()).also { if (it) link = newLink }
+            // A cheap clone adapter often misses the first page (field log: PAGE_TIMEOUT after ~6.4 s, then it
+            // connected in 2.8 s), so a failed attempt is retried on a fresh socket before giving up.
+            val failures = mutableListOf<String>()
+            var lastMessage: String? = null
+            for (attempt in 1..maxConnectAttempts) {
+                closeLink() // Also a reconnect after a read error must not leak the previous socket.
+                if (attempt > 1) {
+                    delay(retryDelayMs)
+                    if (!isCurrent(gen)) return@withContext false
                 }
-                if (!registered) {
-                    newLink.close()
-                    return@withContext false
-                }
+                val startedAt = clockMs()
+                try {
+                    val newLink = transport.createLink(device.address)
+                    val registered = synchronized(lock) {
+                        (gen == generation.get()).also { if (it) link = newLink }
+                    }
+                    if (!registered) {
+                        newLink.close()
+                        return@withContext false
+                    }
 
-                newLink.connect() // disconnect() closes the link to abort this.
+                    newLink.connect() // disconnect() closes the link to abort this.
 
-                val stillCurrent = synchronized(lock) {
-                    (gen == generation.get()).also { current ->
-                        if (current) {
-                            _connectionState.value = ConnectionState.Connected(device.name, device.address, isMock = false)
-                            startReading(newLink, gen)
+                    val stillCurrent = synchronized(lock) {
+                        (gen == generation.get()).also { current ->
+                            if (current) {
+                                _connectionState.value = ConnectionState.Connected(device.name, device.address, isMock = false)
+                                startReading(newLink, gen)
+                            }
                         }
                     }
+                    if (!stillCurrent) newLink.close()
+                    return@withContext stillCurrent
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (!isCurrent(gen)) return@withContext false // aborted by disconnect(), not a failure
+                    lastMessage = e.localizedMessage
+                    failures += "${e.javaClass.simpleName} after ${clockMs() - startedAt} ms"
+                    // Retrying cannot fix a missing permission or a malformed address.
+                    if (e is SecurityException || e is IllegalArgumentException) break
                 }
-                if (!stillCurrent) newLink.close()
-                stillCurrent
-            } catch (e: Exception) {
-                failIfCurrent(gen, "Connection failed: ${e.localizedMessage}")
-                false
             }
+            val details = listOf("${failures.size} attempt(s): ${failures.joinToString(", ")}", transport.describe(device.address))
+                .filter { it.isNotEmpty() }.joinToString("; ")
+            failIfCurrent(gen, "Connection failed: $lastMessage [$details]")
+            false
         }
     }
+
+    private fun isCurrent(gen: Int): Boolean = synchronized(lock) { gen == generation.get() }
 
     override suspend fun disconnect() {
         // State first: when the link is closed below, the reader sees an old generation and stays quiet.

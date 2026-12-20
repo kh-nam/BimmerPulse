@@ -91,6 +91,7 @@ class RealBluetoothDataSourceImplTest {
         val links = mutableListOf<FakeLink>()
         override val isSupported: Boolean get() = supported
         override fun pairedDevices() = listOf(DEVICE)
+        override fun describe(address: String) = "bond=BONDED"
         override fun createLink(address: String): ObdLink = linkFactory().also { synchronized(links) { links.add(it) } }
         fun lastLink() = synchronized(links) { links.last() }
     }
@@ -104,7 +105,7 @@ class RealBluetoothDataSourceImplTest {
     @After
     fun tearDown() = scope.cancel()
 
-    private fun source(transport: FakeTransport) = RealBluetoothDataSourceImpl(transport, scope)
+    private fun source(transport: FakeTransport) = RealBluetoothDataSourceImpl(transport, scope, retryDelayMs = 0)
 
     private suspend fun RealBluetoothDataSourceImpl.state() = connectionState.first()
 
@@ -197,6 +198,54 @@ class RealBluetoothDataSourceImplTest {
 
         val state = src.state()
         assertTrue(state is ConnectionState.Error && state.message.startsWith("Connection failed"))
+    }
+
+    @Test
+    fun connect_failure_is_retried_and_the_error_lists_every_attempt() = runBlocking {
+        val transport = FakeTransport { FakeLink(failConnect = true) }
+        val src = source(transport)
+
+        assertFalse(src.connect(DEVICE))
+
+        assertEquals(3, transport.links.size)
+        assertTrue(transport.links.all { it.closed })
+        val message = (src.state() as ConnectionState.Error).message
+        assertTrue(message, message.startsWith("Connection failed: refused [3 attempt(s): IOException after "))
+        assertTrue(message, message.endsWith("; bond=BONDED]"))
+    }
+
+    @Test
+    fun connect_succeeds_when_a_later_attempt_works() = runBlocking {
+        var created = 0
+        val transport = FakeTransport { FakeLink(failConnect = ++created < 3) }
+        val src = source(transport)
+
+        assertTrue(src.connect(DEVICE))
+
+        assertEquals(3, transport.links.size)
+        assertTrue(transport.links[0].closed && transport.links[1].closed)
+        assertFalse(transport.links[2].closed)
+        assertTrue(src.state() is ConnectionState.Connected)
+    }
+
+    @Test
+    fun a_missing_permission_is_not_retried() = runBlocking {
+        val transport = object : BluetoothTransport {
+            var created = 0
+            override val isSupported = true
+            override fun pairedDevices() = listOf(DEVICE)
+            override fun createLink(address: String): ObdLink {
+                created++
+                throw SecurityException("BLUETOOTH_CONNECT required")
+            }
+        }
+        val src = RealBluetoothDataSourceImpl(transport, scope, retryDelayMs = 0)
+
+        assertFalse(src.connect(DEVICE))
+
+        assertEquals(1, transport.created)
+        val message = (src.state() as ConnectionState.Error).message
+        assertTrue(message, message.contains("1 attempt(s): SecurityException"))
     }
 
     @Test

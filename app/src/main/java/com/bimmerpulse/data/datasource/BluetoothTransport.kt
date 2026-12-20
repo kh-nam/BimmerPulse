@@ -2,6 +2,7 @@ package com.bimmerpulse.data.datasource
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
@@ -27,6 +28,9 @@ interface BluetoothTransport {
 
     /** Creates an unconnected link to [address]. */
     fun createLink(address: String): ObdLink
+
+    /** Short platform state of the device for failure diagnostics (e.g. "bond=BONDED"); empty if unknown. */
+    fun describe(address: String): String = ""
 }
 
 class AndroidBluetoothTransport(context: Context) : BluetoothTransport {
@@ -51,6 +55,19 @@ class AndroidBluetoothTransport(context: Context) : BluetoothTransport {
         }.orEmpty()
     } catch (_: SecurityException) {
         emptyList()
+    }
+
+    @SuppressLint("MissingPermission")
+    override fun describe(address: String): String = try {
+        val bond = when (adapter?.getRemoteDevice(address)?.bondState) {
+            BluetoothDevice.BOND_NONE -> "NONE"
+            BluetoothDevice.BOND_BONDING -> "BONDING"
+            BluetoothDevice.BOND_BONDED -> "BONDED"
+            else -> "UNKNOWN"
+        }
+        "bond=$bond, bluetoothOn=${adapter?.isEnabled}"
+    } catch (_: Exception) {
+        ""
     }
 
     @SuppressLint("MissingPermission")
