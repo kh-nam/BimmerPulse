@@ -4,7 +4,13 @@ enum class SensorType(val unit: String) {
     RPM("RPM"),
     SPEED("km/h"),
     COOLANT_TEMP("°C"),
-    BATTERY_VOLTAGE("V")
+    BATTERY_VOLTAGE("V"),
+    ENGINE_LOAD("%"),
+    MANIFOLD_PRESSURE("kPa"),
+    BAROMETRIC_PRESSURE("kPa"),
+    FUEL_RAIL_PRESSURE("kPa"),
+    ACTUAL_TORQUE("%"),
+    REFERENCE_TORQUE("Nm")
 }
 
 data class SensorReading(val type: SensorType, val value: Double) {

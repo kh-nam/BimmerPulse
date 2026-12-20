@@ -46,6 +46,43 @@ class ObdProtocolParserTest {
         assertEquals(reading(SensorType.BATTERY_VOLTAGE, 14.124), ObdProtocolParser.parseStandard("0142", "41 42 37 2C\r>"))
     }
 
+    // Values below are taken from the field log of the test car (engine idling).
+
+    @Test
+    fun engine_load_is_a_percentage_of_255() {
+        assertEquals(reading(SensorType.ENGINE_LOAD, 22 * 100.0 / 255.0), ObdProtocolParser.parseStandard("0104", "41 04 16\r>"))
+        assertEquals(reading(SensorType.ENGINE_LOAD, 0.0), ObdProtocolParser.parseStandard("0104", "41 04 00\r>"))
+        assertEquals(reading(SensorType.ENGINE_LOAD, 100.0), ObdProtocolParser.parseStandard("0104", "41 04 FF\r>"))
+    }
+
+    @Test
+    fun manifold_and_barometric_pressure_are_kpa() {
+        assertEquals(reading(SensorType.MANIFOLD_PRESSURE, 93.0), ObdProtocolParser.parseStandard("010B", "41 0B 5D\r>"))
+        assertEquals(reading(SensorType.BAROMETRIC_PRESSURE, 102.0), ObdProtocolParser.parseStandard("0133", "41 33 66\r>"))
+    }
+
+    @Test
+    fun fuel_rail_pressure_is_ten_kpa_per_count() {
+        assertEquals(reading(SensorType.FUEL_RAIL_PRESSURE, 16_290.0), ObdProtocolParser.parseStandard("0123", "41 23 06 5D\r>"))
+        assertTrue(ObdProtocolParser.parseStandard("0123", "41 23 06\r>") is ObdParseResult.Malformed)
+    }
+
+    @Test
+    fun torque_percent_has_minus_125_offset_and_reference_torque_is_nm() {
+        assertEquals(reading(SensorType.ACTUAL_TORQUE, 6.0), ObdProtocolParser.parseStandard("0162", "41 62 83\r>"))
+        assertEquals(reading(SensorType.ACTUAL_TORQUE, -125.0), ObdProtocolParser.parseStandard("0162", "41 62 00\r>"))
+        assertEquals(reading(SensorType.REFERENCE_TORQUE, 648.0), ObdProtocolParser.parseStandard("0163", "41 63 02 88\r>"))
+    }
+
+    @Test
+    fun multi_ecu_answers_to_an_extended_pid_use_the_first_one() {
+        // 7E8 first, as in the broadcast field log.
+        assertEquals(
+            reading(SensorType.ACTUAL_TORQUE, 6.0),
+            ObdProtocolParser.parseStandard("0162", "41 62 83 \r41 62 90 \r>")
+        )
+    }
+
     @Test
     fun tolerates_no_spaces_lowercase_and_command_spacing() {
         assertEquals(reading(SensorType.RPM, 1726.0), ObdProtocolParser.parseStandard("01 0c", "410c1af8\r>"))

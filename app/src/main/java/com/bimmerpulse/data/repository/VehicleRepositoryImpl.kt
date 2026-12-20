@@ -28,6 +28,8 @@ import kotlinx.coroutines.flow.flow
  */
 class VehicleRepositoryImpl(
     private val session: ObdSession,
+    /** What to poll, in order; a command with [ObdCommand.everyNthCycle] > 1 is only asked every Nth cycle. */
+    private val commands: List<ObdCommand> = ObdCommand.CORE,
     private val pollIntervalMs: Long = 100,
     private val queryTimeoutMs: Long = 1_000,
     private val maxFailedCycles: Int = 3,
@@ -50,6 +52,7 @@ class VehicleRepositoryImpl(
 
         var metrics = SensorMetrics()
         var failedCycles = 0
+        var cycle = 0
 
         while (true) {
             val current = connectedDevice()
@@ -61,7 +64,8 @@ class VehicleRepositoryImpl(
             }
 
             var anySuccess = false
-            for (command in POLLED_COMMANDS) {
+            for (command in commands) {
+                if (cycle % command.everyNthCycle != 0) continue // slow-changing value: not this cycle
                 val raw = session.query(command.code, queryTimeoutMs) ?: continue
                 val result = ObdProtocolParser.parseStandard(command.code, raw)
                 if (result is ObdParseResult.Reading) {
@@ -71,6 +75,7 @@ class VehicleRepositoryImpl(
                 }
             }
 
+            cycle++
             failedCycles = if (anySuccess) 0 else failedCycles + 1
             if (failedCycles >= maxFailedCycles) {
                 emit(VehicleMetricsEvent.Stopped(StopReason.NO_RESPONSE))
@@ -119,9 +124,5 @@ class VehicleRepositoryImpl(
 
     private suspend fun restoreFunctionalAddressing() {
         for (command in AdapterInit.FUNCTIONAL_COMMANDS) session.query(command, queryTimeoutMs)
-    }
-
-    private companion object {
-        val POLLED_COMMANDS = ObdCommand.entries
     }
 }

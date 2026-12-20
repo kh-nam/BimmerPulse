@@ -3,6 +3,7 @@ package com.bimmerpulse.data.repository
 import com.bimmerpulse.data.session.ObdSession
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
 import com.bimmerpulse.domain.model.ConnectionState
+import com.bimmerpulse.domain.model.ObdCommand
 import com.bimmerpulse.domain.model.SensorMetrics
 import com.bimmerpulse.domain.model.StopReason
 import com.bimmerpulse.domain.model.VehicleMetricsEvent
@@ -122,6 +123,47 @@ class VehicleRepositoryImplTest {
         assertTrue(events.all { it is VehicleMetricsEvent.Update })
         assertEquals(listOf("ATSH7DF", "ATCRA"), adapter.sent.dropWhile { it != "ATSH7DF" }.take(2))
         assertEquals(1, adapter.sent.count { it == "ATSH7E0" })
+    }
+
+    @Test
+    fun extended_sensors_are_polled_only_when_requested_and_slow_ones_every_nth_cycle() = runTest {
+        val adapter = FakeAdapter(backgroundScope) { cmd ->
+            when (cmd) {
+                "0104" -> "41 04 16\r\r>"
+                "010B" -> "41 0B 5D\r\r>"
+                "0133" -> "41 33 66\r\r>"
+                "0123" -> "41 23 06 5D\r\r>"
+                "0162" -> "41 62 83\r\r>"
+                "0163" -> "41 63 02 88\r\r>"
+                else -> healthyCar(cmd)
+            }
+        }
+        val repo = VehicleRepositoryImpl(
+            ObdSession(adapter),
+            commands = ObdCommand.CORE + ObdCommand.EXTENDED,
+            clock = { 1_000L }
+        )
+
+        // Cycle 1 asks everything (10 updates), cycle 2 skips the barometric and reference torque PIDs (8).
+        val events = repo.observeMetrics().take(18).toList()
+
+        assertEquals(1, adapter.sent.count { it == "0133" })
+        assertEquals(1, adapter.sent.count { it == "0163" })
+        assertEquals(2, adapter.sent.count { it == "010B" })
+        val last = events.updates().last()
+        assertEquals(-9.0, last.boostKpa!!, 1e-9)
+        assertEquals(162.9, last.fuelRailPressureBar!!, 1e-9)
+        assertEquals(6.0, last.actualTorquePercent!!, 1e-9)
+        assertEquals(648.0, last.referenceTorqueNm!!, 1e-9)
+    }
+
+    @Test
+    fun extended_sensors_are_not_polled_by_default() = runTest {
+        val adapter = FakeAdapter(backgroundScope)
+
+        repo(adapter).observeMetrics().take(8).toList()
+
+        assertTrue(adapter.sent.none { it in setOf("0104", "010B", "0133", "0123", "0162", "0163") })
     }
 
     @Test

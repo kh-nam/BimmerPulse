@@ -17,7 +17,9 @@ object ObdProtocolParser {
 
     /**
      * Parses a Mode 01 response for [command] (e.g. "010C" with "41 0C 1A F8\r\n>").
-     * Supported PIDs: 05 coolant, 0C RPM, 0D speed, 42 control module (battery) voltage.
+     * Supported PIDs: 05 coolant, 0C RPM, 0D speed, 42 control module (battery) voltage, and the extended
+     * 04 engine load, 0B intake manifold pressure, 33 barometric pressure, 23 fuel rail pressure,
+     * 62 actual torque (%), 63 reference torque (Nm).
      */
     fun parseStandard(command: String, rawResponse: String): ObdParseResult {
         val cmd = clean(command)
@@ -40,6 +42,12 @@ object ObdProtocolParser {
             "0D" -> reading(SensorType.SPEED, 1) { it[0].toDouble() }
             "05" -> reading(SensorType.COOLANT_TEMP, 1) { it[0] - 40.0 }
             "42" -> reading(SensorType.BATTERY_VOLTAGE, 2) { (it[0] * 256 + it[1]) / 1000.0 }
+            "04" -> reading(SensorType.ENGINE_LOAD, 1) { it[0] * 100.0 / 255.0 }
+            "0B" -> reading(SensorType.MANIFOLD_PRESSURE, 1) { it[0].toDouble() }
+            "33" -> reading(SensorType.BAROMETRIC_PRESSURE, 1) { it[0].toDouble() }
+            "23" -> reading(SensorType.FUEL_RAIL_PRESSURE, 2) { (it[0] * 256 + it[1]) * 10.0 }
+            "62" -> reading(SensorType.ACTUAL_TORQUE, 1) { it[0] - 125.0 }
+            "63" -> reading(SensorType.REFERENCE_TORQUE, 2) { (it[0] * 256 + it[1]).toDouble() }
             else -> ObdParseResult.Malformed("Unsupported PID: $pid")
         }
     }
