@@ -11,6 +11,7 @@ import com.bimmerpulse.data.probe.DidScanner
 import com.bimmerpulse.data.probe.ReconRunner
 import com.bimmerpulse.data.session.AdapterInit
 import com.bimmerpulse.data.session.ObdSession
+import com.bimmerpulse.domain.model.ConnectionState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +19,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -138,6 +140,14 @@ class ProbeViewModel(
         if (s.isScanning || s.isRecon || s.isBusy) return
         _uiState.update { it.copy(isRecon = true, message = null, reconResult = null, reconStatus = "Starting...") }
         reconJob = viewModelScope.launch {
+            // Field log: recon started while the link was in Error sent 8 commands into a dead socket (all
+            // "send failed") and flooded the log. Refuse up front instead.
+            if (!isConnected()) {
+                _uiState.update {
+                    it.copy(isRecon = false, reconStatus = "", message = "Not connected to the adapter. Connect first, then start the recon.")
+                }
+                return@launch
+            }
             sequenceMutex.withLock {
                 try {
                     val trimmed = userNote.trim()
@@ -168,6 +178,9 @@ class ProbeViewModel(
             }
         }
     }
+
+    private suspend fun isConnected(): Boolean =
+        sessionProvider().source.connectionState.first() is ConnectionState.Connected
 
     fun stopRecon() {
         reconJob?.cancel()

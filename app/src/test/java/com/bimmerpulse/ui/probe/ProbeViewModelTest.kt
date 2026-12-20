@@ -41,8 +41,8 @@ class ProbeViewModelTest {
     private class FakeAdapter(var responder: (String) -> String?) : BluetoothDataSource {
         private val data = MutableSharedFlow<String>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
         val sent = mutableListOf<String>()
-        override val connectionState: Flow<ConnectionState> =
-            MutableStateFlow<ConnectionState>(ConnectionState.Connected("adapter", "00:00:00:00:00:01")).asStateFlow()
+        val state = MutableStateFlow<ConnectionState>(ConnectionState.Connected("adapter", "00:00:00:00:00:01"))
+        override val connectionState: Flow<ConnectionState> = state.asStateFlow()
         override val incomingDataStream: Flow<String> = data.asSharedFlow()
         override fun getPairedDevices() = emptyList<BluetoothDeviceModel>()
         override suspend fun connect(device: BluetoothDeviceModel) = true
@@ -126,6 +126,18 @@ class ProbeViewModelTest {
 
         assertTrue(file.exists())
         viewModel.stopRecon()
+    }
+
+    @Test
+    fun recon_is_refused_while_not_connected() = runBlocking {
+        adapter.state.value = ConnectionState.Error("Connection failed")
+
+        viewModel.startRecon()
+
+        assertFalse(viewModel.uiState.value.isRecon)
+        assertTrue(viewModel.uiState.value.message!!.contains("Not connected"))
+        assertTrue(adapter.sent.isEmpty())
+        assertFalse(logText().contains("RECON start"))
     }
 
     @Test
