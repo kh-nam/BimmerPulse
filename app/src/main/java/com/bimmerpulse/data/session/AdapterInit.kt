@@ -16,6 +16,16 @@ object AdapterInit {
     /** First OBD request after init: it may trigger protocol detection, so it gets a long timeout. */
     const val WARM_UP_COMMAND = "0100"
 
+    /**
+     * Physical addressing of the engine ECU: request to 7E0, listen only to 7E8. Field log (Dec 2026): the
+     * functional request 7DF is answered by three ECUs (7E8, 7E9, 7EF) and a 4-PID cycle took ~970 ms;
+     * asking only 7E0 took ~730 ms (~25% faster).
+     */
+    val PHYSICAL_ENGINE_COMMANDS = listOf("ATSH7E0", "ATCRA7E8")
+
+    /** Undoes [PHYSICAL_ENGINE_COMMANDS]: broadcast request, no receive filter. */
+    val FUNCTIONAL_COMMANDS = listOf("ATSH7DF", "ATCRA")
+
     const val RESET_TIMEOUT_MS = 3_000L
     const val PROTOCOL_TIMEOUT_MS = 10_000L
 

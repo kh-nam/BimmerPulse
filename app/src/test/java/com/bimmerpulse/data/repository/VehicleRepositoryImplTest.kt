@@ -100,9 +100,28 @@ class VehicleRepositoryImplTest {
         repo(adapter).observeMetrics().take(4).toList()
 
         assertEquals(
-            listOf("ATZ", "ATE1", "ATL0", "ATH0", "ATSPA6", "0100", "010C", "010D", "0105", "0142"),
-            adapter.sent.take(10)
+            listOf("ATZ", "ATE1", "ATL0", "ATH0", "ATSPA6", "0100", "ATSH7E0", "ATCRA7E8", "0100", "010C", "010D", "0105", "0142"),
+            adapter.sent.take(13)
         )
+    }
+
+    @Test
+    fun falls_back_to_broadcast_addressing_when_the_engine_ecu_does_not_answer_physically() = runTest {
+        var physical = false
+        val adapter = FakeAdapter(backgroundScope) { cmd ->
+            when {
+                cmd == "ATSH7E0" -> "OK\r\r>".also { physical = true }
+                cmd == "ATSH7DF" -> "OK\r\r>".also { physical = false }
+                cmd == "0100" && physical -> null // nobody answers 7E0 on this car
+                else -> healthyCar(cmd)
+            }
+        }
+
+        val events = repo(adapter).observeMetrics().take(4).toList()
+
+        assertTrue(events.all { it is VehicleMetricsEvent.Update })
+        assertEquals(listOf("ATSH7DF", "ATCRA"), adapter.sent.dropWhile { it != "ATSH7DF" }.take(2))
+        assertEquals(1, adapter.sent.count { it == "ATSH7E0" })
     }
 
     @Test
@@ -234,7 +253,7 @@ class VehicleRepositoryImplTest {
     @Test
     fun link_drop_triggers_reconnect_and_polling_resumes() = runTest {
         val adapter = FakeAdapter(backgroundScope)
-        adapter.dropLinkAfterCommands = 12 // init (5) + warm-up (1) + one full cycle (4) + 2 more
+        adapter.dropLinkAfterCommands = 15 // init (5) + warm-up (1) + addressing (3) + one full cycle (4) + 2 more
 
         val events = repo(adapter).observeMetrics().take(8).toList()
 
@@ -247,7 +266,7 @@ class VehicleRepositoryImplTest {
     @Test
     fun reconnect_is_attempted_three_times_then_connection_lost() = runTest {
         val adapter = FakeAdapter(backgroundScope)
-        adapter.dropLinkAfterCommands = 9
+        adapter.dropLinkAfterCommands = 12
         adapter.reconnectSucceeds = false
 
         val events = repo(adapter).observeMetrics().toList()

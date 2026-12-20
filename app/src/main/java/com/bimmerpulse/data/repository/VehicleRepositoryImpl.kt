@@ -99,7 +99,26 @@ class VehicleRepositoryImpl(
             session.query(command, timeout) ?: return false
         }
         val warmUp = session.query(AdapterInit.WARM_UP_COMMAND, AdapterInit.PROTOCOL_TIMEOUT_MS)
-        return AdapterInit.isWarmUpOk(warmUp)
+        if (!AdapterInit.isWarmUpOk(warmUp)) return false
+        selectEngineAddressing()
+        return true
+    }
+
+    /**
+     * Switches polling to the engine ECU alone (7E0 -> 7E8), which is faster than the broadcast that three
+     * ECUs answer. Best effort: if the engine ECU does not answer 0100 that way (other car/bus), the broadcast
+     * addressing is restored so polling still works.
+     */
+    private suspend fun selectEngineAddressing() {
+        for (command in AdapterInit.PHYSICAL_ENGINE_COMMANDS) {
+            session.query(command, queryTimeoutMs) ?: return restoreFunctionalAddressing()
+        }
+        val check = session.query(AdapterInit.WARM_UP_COMMAND, queryTimeoutMs)
+        if (!AdapterInit.isWarmUpOk(check)) restoreFunctionalAddressing()
+    }
+
+    private suspend fun restoreFunctionalAddressing() {
+        for (command in AdapterInit.FUNCTIONAL_COMMANDS) session.query(command, queryTimeoutMs)
     }
 
     private companion object {
