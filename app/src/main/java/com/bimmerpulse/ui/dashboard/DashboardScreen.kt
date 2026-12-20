@@ -133,9 +133,6 @@ fun DashboardContent(
                     StatusBanner(state.status, banner, onRetry = onRetry, onBack = onBack)
                 }
             }
-            items(state.alerts, key = { "alert-${it.kind}" }, span = { GridItemSpan(maxLineSpan) }) {
-                AlertCard(it, metrics)
-            }
             items(
                 state.layout.items,
                 key = { it.id.name },
@@ -152,6 +149,11 @@ fun DashboardContent(
                         modifier = Modifier.padding(vertical = 24.dp)
                     )
                 }
+            }
+            // Below the gauges: alerts coming and going never move a gauge, and the top of the screen stays for
+            // the gauges. The gauge of an alerting sensor is colored too, so an alert is seen without scrolling.
+            items(state.alerts, key = { "alert-${it.kind}" }, span = { GridItemSpan(maxLineSpan) }) {
+                AlertCard(it, metrics)
             }
             item(key = "footer", span = { GridItemSpan(maxLineSpan) }) {
                 Text(
