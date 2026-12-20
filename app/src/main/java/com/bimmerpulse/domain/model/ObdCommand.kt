@@ -4,9 +4,12 @@ package com.bimmerpulse.domain.model
  * Standard Mode 01 queries. Every code is on the read-only whitelist.
  *
  * Each query costs ~180 ms on the adapter of the field logs, so [CORE] (what the app polls today) is kept small.
- * [EXTENDED] sensors were seen answering on the test car (7E8) but are only polled when a screen asks for
- * them: pass the wanted list to `VehicleRepositoryImpl(commands = { ... })`. Slow-changing values use
- * [everyNthCycle] so they do not slow every cycle down.
+ * [EXTENDED] sensors are listed in the supported-PID bitmaps of the test car (7E8) but are only polled when a
+ * screen asks for them: pass the wanted list to `VehicleRepositoryImpl(commands = { ... })`. Slow-changing values
+ * use [everyNthCycle] so they do not slow every cycle down.
+ *
+ * Deliberately absent: odometer (01A6, identifies the car), multi-value PIDs (0167/0168 coolant/intake temps with
+ * a sensor-presence byte) and PIDs whose meaning on this car is unclear (7A, 9D, ...).
  */
 enum class ObdCommand(val code: String, val everyNthCycle: Int = 1) {
     ENGINE_RPM("010C"),
@@ -24,7 +27,37 @@ enum class ObdCommand(val code: String, val everyNthCycle: Int = 1) {
     ACTUAL_TORQUE("0162"),
 
     /** A constant of the engine. */
-    REFERENCE_TORQUE("0163", everyNthCycle = 60);
+    REFERENCE_TORQUE("0163", everyNthCycle = 60),
+
+    /** 49 °C in the field log. */
+    INTAKE_AIR_TEMP("010F"),
+
+    /** 23 °C in the field log; changes with the weather only. */
+    AMBIENT_AIR_TEMP("0146", everyNthCycle = 30),
+
+    /** Absolute throttle position; 13.7 % at idle in the field log. */
+    THROTTLE_POSITION("0111"),
+
+    /** Accelerator pedal position D (the driver's foot, not the throttle plate). */
+    ACCELERATOR_PEDAL("0149"),
+    TIMING_ADVANCE("010E"),
+    FUEL_LEVEL("012F", everyNthCycle = 30),
+
+    /** Catalyst temperature, bank 1 sensor 1. */
+    CATALYST_TEMP("013C"),
+
+    /** Bank 1. */
+    SHORT_TERM_FUEL_TRIM("0106"),
+
+    /** Bank 1; the ECU's learned correction, changes over minutes. */
+    LONG_TERM_FUEL_TRIM("0107", everyNthCycle = 30),
+
+    /** Commanded air-fuel equivalence ratio (lambda). */
+    COMMANDED_LAMBDA("0144"),
+    ABSOLUTE_LOAD("0143"),
+
+    /** Seconds since the engine started. */
+    RUN_TIME("011F", everyNthCycle = 10);
 
     companion object {
         /** The four sensors polled by default. */
@@ -35,22 +68,32 @@ enum class ObdCommand(val code: String, val everyNthCycle: Int = 1) {
 
         /**
          * Every PID the dashboard can poll, in polling order (fast sensors first). The actual list is the subset its
-         * layout needs (`DashboardLayout.pollCommands`). Torque is left out until the reference torque (648 Nm on
-         * the test car, above the B58 rating) is checked against a log under load.
+         * layout needs (`DashboardLayout.pollCommands`). Torque is polled as a percentage only: the reference
+         * torque (648 Nm on the test car, above the B58 rating) is left out until it is checked against a log
+         * under load.
          */
         val DASHBOARD: List<ObdCommand> = listOf(
-            ENGINE_RPM, VEHICLE_SPEED, MANIFOLD_PRESSURE, ENGINE_LOAD,
-            FUEL_RAIL_PRESSURE, COOLANT_TEMP, BATTERY_VOLTAGE, BAROMETRIC_PRESSURE
+            ENGINE_RPM, VEHICLE_SPEED, MANIFOLD_PRESSURE, THROTTLE_POSITION, ACCELERATOR_PEDAL, TIMING_ADVANCE,
+            ENGINE_LOAD, ABSOLUTE_LOAD, ACTUAL_TORQUE, COMMANDED_LAMBDA, SHORT_TERM_FUEL_TRIM,
+            FUEL_RAIL_PRESSURE, INTAKE_AIR_TEMP, CATALYST_TEMP, COOLANT_TEMP, BATTERY_VOLTAGE, RUN_TIME,
+            LONG_TERM_FUEL_TRIM, FUEL_LEVEL, AMBIENT_AIR_TEMP, BAROMETRIC_PRESSURE
         )
 
         /**
-         * Dashboard schedule: RPM, speed and boost every cycle; the rest less often. On the field-log adapter
-         * (~180 ms per query) that is ~4.2 queries, ~0.75 s per cycle on average, instead of ~1.4 s for all 8.
+         * Dashboard schedule: driver inputs (RPM, speed, boost, throttle, pedal, timing) every cycle; the rest less
+         * often, on top of the slow defaults of the enum. For the default layout on the field-log adapter (~180 ms
+         * per query) that is ~4.2 queries, ~0.75 s per cycle on average, instead of ~1.4 s for all 8.
          * Cycle 0 asks everything, so every gauge gets a value right away.
          */
         val DASHBOARD_EVERY_NTH_CYCLE: Map<ObdCommand, Int> = mapOf(
             ENGINE_LOAD to 2,
+            ABSOLUTE_LOAD to 2,
+            ACTUAL_TORQUE to 2,
+            COMMANDED_LAMBDA to 2,
+            SHORT_TERM_FUEL_TRIM to 2,
             FUEL_RAIL_PRESSURE to 3,
+            INTAKE_AIR_TEMP to 5,
+            CATALYST_TEMP to 5,
             COOLANT_TEMP to 5,
             BATTERY_VOLTAGE to 10
         )

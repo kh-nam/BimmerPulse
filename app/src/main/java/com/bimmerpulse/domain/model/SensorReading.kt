@@ -10,7 +10,19 @@ enum class SensorType(val unit: String) {
     BAROMETRIC_PRESSURE("kPa"),
     FUEL_RAIL_PRESSURE("kPa"),
     ACTUAL_TORQUE("%"),
-    REFERENCE_TORQUE("Nm")
+    REFERENCE_TORQUE("Nm"),
+    INTAKE_AIR_TEMP("°C"),
+    AMBIENT_AIR_TEMP("°C"),
+    THROTTLE_POSITION("%"),
+    ACCELERATOR_PEDAL("%"),
+    TIMING_ADVANCE("°"),
+    FUEL_LEVEL("%"),
+    CATALYST_TEMP("°C"),
+    SHORT_TERM_FUEL_TRIM("%"),
+    LONG_TERM_FUEL_TRIM("%"),
+    COMMANDED_LAMBDA("λ"),
+    ABSOLUTE_LOAD("%"),
+    RUN_TIME("s")
 }
 
 data class SensorReading(val type: SensorType, val value: Double) {

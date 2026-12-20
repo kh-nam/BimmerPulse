@@ -53,7 +53,11 @@ class SensorMetricsTest {
             SensorMetrics(
                 rpm = 1.0, speedKmh = 2.0, coolantTempC = 3.0, batteryVoltage = 4.0, engineLoadPercent = 5.0,
                 manifoldPressureKpa = 6.0, barometricPressureKpa = 7.0, fuelRailPressureKpa = 8.0,
-                actualTorquePercent = 9.0, referenceTorqueNm = 10.0, updatedAtMs = 5L
+                actualTorquePercent = 9.0, referenceTorqueNm = 10.0, intakeAirTempC = 11.0, ambientAirTempC = 12.0,
+                throttlePercent = 13.0, acceleratorPedalPercent = 14.0, timingAdvanceDeg = 15.0,
+                fuelLevelPercent = 16.0, catalystTempC = 17.0, shortTermFuelTrimPercent = 18.0,
+                longTermFuelTrimPercent = 19.0, commandedLambda = 20.0, absoluteLoadPercent = 21.0,
+                runTimeSeconds = 22.0, updatedAtMs = 5L
             ),
             all
         )

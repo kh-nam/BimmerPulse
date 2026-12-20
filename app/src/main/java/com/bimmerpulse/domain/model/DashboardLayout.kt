@@ -11,7 +11,20 @@ enum class GaugeId(val commands: List<ObdCommand>, val defaultStyle: GaugeStyle)
     LOAD(listOf(ObdCommand.ENGINE_LOAD), GaugeStyle.TILE),
     FUEL_RAIL(listOf(ObdCommand.FUEL_RAIL_PRESSURE), GaugeStyle.TILE),
     BATTERY(listOf(ObdCommand.BATTERY_VOLTAGE), GaugeStyle.TILE),
-    MANIFOLD(listOf(ObdCommand.MANIFOLD_PRESSURE), GaugeStyle.TILE)
+    MANIFOLD(listOf(ObdCommand.MANIFOLD_PRESSURE), GaugeStyle.TILE),
+    THROTTLE(listOf(ObdCommand.THROTTLE_POSITION), GaugeStyle.TILE),
+    PEDAL(listOf(ObdCommand.ACCELERATOR_PEDAL), GaugeStyle.TILE),
+    TIMING(listOf(ObdCommand.TIMING_ADVANCE), GaugeStyle.TILE),
+    ABSOLUTE_LOAD(listOf(ObdCommand.ABSOLUTE_LOAD), GaugeStyle.TILE),
+    TORQUE(listOf(ObdCommand.ACTUAL_TORQUE), GaugeStyle.TILE),
+    LAMBDA(listOf(ObdCommand.COMMANDED_LAMBDA), GaugeStyle.TILE),
+    SHORT_FUEL_TRIM(listOf(ObdCommand.SHORT_TERM_FUEL_TRIM), GaugeStyle.TILE),
+    LONG_FUEL_TRIM(listOf(ObdCommand.LONG_TERM_FUEL_TRIM), GaugeStyle.TILE),
+    INTAKE_AIR(listOf(ObdCommand.INTAKE_AIR_TEMP), GaugeStyle.TILE),
+    CATALYST(listOf(ObdCommand.CATALYST_TEMP), GaugeStyle.TILE),
+    AMBIENT(listOf(ObdCommand.AMBIENT_AIR_TEMP), GaugeStyle.TILE),
+    FUEL_LEVEL(listOf(ObdCommand.FUEL_LEVEL), GaugeStyle.TILE),
+    RUN_TIME(listOf(ObdCommand.RUN_TIME), GaugeStyle.TILE)
 }
 
 data class GaugeItem(val id: GaugeId, val style: GaugeStyle = id.defaultStyle)

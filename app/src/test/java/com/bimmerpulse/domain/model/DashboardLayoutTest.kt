@@ -1,6 +1,7 @@
 package com.bimmerpulse.domain.model
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -83,7 +84,40 @@ class DashboardLayoutTest {
 
     @Test
     fun default_layout_polls_what_step_4_polled() {
-        assertEquals(ObdCommand.DASHBOARD, DashboardLayout.DEFAULT.pollCommands())
+        assertEquals(
+            listOf(
+                ObdCommand.ENGINE_RPM, ObdCommand.VEHICLE_SPEED, ObdCommand.MANIFOLD_PRESSURE, ObdCommand.ENGINE_LOAD,
+                ObdCommand.FUEL_RAIL_PRESSURE, ObdCommand.COOLANT_TEMP, ObdCommand.BATTERY_VOLTAGE,
+                ObdCommand.BAROMETRIC_PRESSURE
+            ),
+            DashboardLayout.DEFAULT.pollCommands()
+        )
+        // Same cost as Step 4: ~4.2 queries per cycle.
+        assertEquals(4.2, DashboardLayout.DEFAULT.averageQueriesPerCycle(), 0.05)
+    }
+
+    @Test
+    fun every_gauge_can_be_polled_by_the_dashboard() {
+        val all = DashboardLayout(GaugeId.entries.map { GaugeItem(it) })
+
+        assertEquals(GaugeId.entries.flatMap { it.commands }.toSet() + DashboardLayout.ALERT_COMMANDS, all.pollCommands().toSet())
+        assertTrue(all.pollCommands().all { it in ObdCommand.DASHBOARD })
+        // The reference torque (unchecked 648 Nm) is never polled; torque is shown as a percentage only.
+        assertFalse(ObdCommand.REFERENCE_TORQUE in ObdCommand.DASHBOARD)
+    }
+
+    @Test
+    fun the_dashboard_never_polls_vehicle_identifying_pids() {
+        // 01A6 odometer; Mode 09 / 22F190 VIN are not Mode 01 commands at all.
+        assertTrue(ObdCommand.entries.none { it.code == "01A6" || !it.code.startsWith("01") })
+    }
+
+    @Test
+    fun slow_new_sensors_do_not_slow_the_cycle_much() {
+        // Ambient, fuel level and long term trim: every 30th cycle each -> 0.1 queries per cycle together.
+        val base = layout(GaugeId.RPM)
+        val slow = base.add(GaugeId.AMBIENT).add(GaugeId.FUEL_LEVEL).add(GaugeId.LONG_FUEL_TRIM)
+        assertEquals(0.1, slow.averageQueriesPerCycle() - base.averageQueriesPerCycle(), 1e-9)
     }
 
     @Test

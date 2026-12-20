@@ -141,7 +141,12 @@ class VehicleRepositoryImplTest {
         }
         val repo = VehicleRepositoryImpl(
             ObdSession(adapter),
-            commands = { ObdCommand.CORE + ObdCommand.EXTENDED },
+            commands = {
+                ObdCommand.CORE + listOf(
+                    ObdCommand.ENGINE_LOAD, ObdCommand.MANIFOLD_PRESSURE, ObdCommand.BAROMETRIC_PRESSURE,
+                    ObdCommand.FUEL_RAIL_PRESSURE, ObdCommand.ACTUAL_TORQUE, ObdCommand.REFERENCE_TORQUE
+                )
+            },
             clock = { 1_000L }
         )
 

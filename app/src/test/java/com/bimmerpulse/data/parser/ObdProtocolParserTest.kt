@@ -75,6 +75,54 @@ class ObdProtocolParserTest {
     }
 
     @Test
+    fun temperatures_seen_in_the_field_log() {
+        assertEquals(reading(SensorType.INTAKE_AIR_TEMP, 49.0), ObdProtocolParser.parseStandard("010F", "41 0F 59\r>"))
+        assertEquals(reading(SensorType.AMBIENT_AIR_TEMP, 23.0), ObdProtocolParser.parseStandard("0146", "41 46 3F\r>"))
+        assertEquals(reading(SensorType.INTAKE_AIR_TEMP, -40.0), ObdProtocolParser.parseStandard("010F", "41 0F 00\r>"))
+    }
+
+    @Test
+    fun throttle_from_three_ecus_uses_the_engine_answer() {
+        // Field log: 0111 was answered by three ECUs, the engine first (23 = 13.7 %).
+        val result = ObdProtocolParser.parseStandard("0111", "41 11 23\r41 11 00\r41 11 00\r>")
+        assertEquals(13.7, ((result as ObdParseResult.Reading).reading.value), 0.05)
+        assertEquals(SensorType.THROTTLE_POSITION, result.reading.type)
+    }
+
+    @Test
+    fun percent_pids_scale_255_to_100() {
+        assertEquals(reading(SensorType.ACCELERATOR_PEDAL, 100.0), ObdProtocolParser.parseStandard("0149", "41 49 FF\r>"))
+        assertEquals(reading(SensorType.FUEL_LEVEL, 0.0), ObdProtocolParser.parseStandard("012F", "41 2F 00\r>"))
+        assertEquals(reading(SensorType.FUEL_LEVEL, 100.0), ObdProtocolParser.parseStandard("012F", "41 2F FF\r>"))
+    }
+
+    @Test
+    fun timing_advance_is_half_a_degree_per_count_minus_64() {
+        assertEquals(reading(SensorType.TIMING_ADVANCE, 5.0), ObdProtocolParser.parseStandard("010E", "41 0E 8A\r>"))
+        assertEquals(reading(SensorType.TIMING_ADVANCE, -64.0), ObdProtocolParser.parseStandard("010E", "41 0E 00\r>"))
+    }
+
+    @Test
+    fun catalyst_temperature_is_a_tenth_degree_minus_40() {
+        assertEquals(reading(SensorType.CATALYST_TEMP, 440.0), ObdProtocolParser.parseStandard("013C", "41 3C 12 C0\r>"))
+        assertTrue(ObdProtocolParser.parseStandard("013C", "41 3C 12\r>") is ObdParseResult.Malformed)
+    }
+
+    @Test
+    fun fuel_trims_are_centred_on_128() {
+        assertEquals(reading(SensorType.SHORT_TERM_FUEL_TRIM, 0.0), ObdProtocolParser.parseStandard("0106", "41 06 80\r>"))
+        assertEquals(reading(SensorType.SHORT_TERM_FUEL_TRIM, -100.0), ObdProtocolParser.parseStandard("0106", "41 06 00\r>"))
+        assertEquals(reading(SensorType.LONG_TERM_FUEL_TRIM, 99.21875), ObdProtocolParser.parseStandard("0107", "41 07 FF\r>"))
+    }
+
+    @Test
+    fun lambda_absolute_load_and_run_time() {
+        assertEquals(reading(SensorType.COMMANDED_LAMBDA, 1.0), ObdProtocolParser.parseStandard("0144", "41 44 80 00\r>"))
+        assertEquals(reading(SensorType.ABSOLUTE_LOAD, 20.0), ObdProtocolParser.parseStandard("0143", "41 43 00 33\r>"))
+        assertEquals(reading(SensorType.RUN_TIME, 600.0), ObdProtocolParser.parseStandard("011F", "41 1F 02 58\r>"))
+    }
+
+    @Test
     fun multi_ecu_answers_to_an_extended_pid_use_the_first_one() {
         // 7E8 first, as in the broadcast field log.
         assertEquals(
@@ -130,7 +178,8 @@ class ObdProtocolParserTest {
 
     @Test
     fun unsupported_pid_and_non_mode01_command_are_malformed() {
-        assertTrue(ObdProtocolParser.parseStandard("0111", "41 11 80\r>") is ObdParseResult.Malformed)
+        // 0167 (coolant temps with a sensor-presence byte) is deliberately not decoded.
+        assertTrue(ObdProtocolParser.parseStandard("0167", "41 67 01 7B 00\r>") is ObdParseResult.Malformed)
         assertTrue(ObdProtocolParser.parseStandard("221003", "62 10 03 50\r>") is ObdParseResult.Malformed)
     }
 

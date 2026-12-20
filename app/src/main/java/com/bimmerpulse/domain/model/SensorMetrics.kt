@@ -15,6 +15,22 @@ data class SensorMetrics(
     /** Actual engine torque as a percentage of [referenceTorqueNm] (can be negative when the engine brakes). */
     val actualTorquePercent: Double? = null,
     val referenceTorqueNm: Double? = null,
+    val intakeAirTempC: Double? = null,
+    val ambientAirTempC: Double? = null,
+    val throttlePercent: Double? = null,
+    val acceleratorPedalPercent: Double? = null,
+    /** Ignition timing before top dead centre; negative = retarded. */
+    val timingAdvanceDeg: Double? = null,
+    val fuelLevelPercent: Double? = null,
+    val catalystTempC: Double? = null,
+    /** Positive = the ECU adds fuel (lean), negative = it removes fuel (rich). */
+    val shortTermFuelTrimPercent: Double? = null,
+    val longTermFuelTrimPercent: Double? = null,
+    /** 1.0 = stoichiometric; below 1 = rich (e.g. full load enrichment). */
+    val commandedLambda: Double? = null,
+    /** Can exceed 100 % on a turbo engine. */
+    val absoluteLoadPercent: Double? = null,
+    val runTimeSeconds: Double? = null,
     val updatedAtMs: Long = 0L
 ) {
     /** Boost relative to ambient air: manifold minus barometric pressure; negative = vacuum. Null until both are known. */
@@ -40,6 +56,18 @@ data class SensorMetrics(
         SensorType.FUEL_RAIL_PRESSURE -> copy(fuelRailPressureKpa = reading.value, updatedAtMs = nowMs)
         SensorType.ACTUAL_TORQUE -> copy(actualTorquePercent = reading.value, updatedAtMs = nowMs)
         SensorType.REFERENCE_TORQUE -> copy(referenceTorqueNm = reading.value, updatedAtMs = nowMs)
+        SensorType.INTAKE_AIR_TEMP -> copy(intakeAirTempC = reading.value, updatedAtMs = nowMs)
+        SensorType.AMBIENT_AIR_TEMP -> copy(ambientAirTempC = reading.value, updatedAtMs = nowMs)
+        SensorType.THROTTLE_POSITION -> copy(throttlePercent = reading.value, updatedAtMs = nowMs)
+        SensorType.ACCELERATOR_PEDAL -> copy(acceleratorPedalPercent = reading.value, updatedAtMs = nowMs)
+        SensorType.TIMING_ADVANCE -> copy(timingAdvanceDeg = reading.value, updatedAtMs = nowMs)
+        SensorType.FUEL_LEVEL -> copy(fuelLevelPercent = reading.value, updatedAtMs = nowMs)
+        SensorType.CATALYST_TEMP -> copy(catalystTempC = reading.value, updatedAtMs = nowMs)
+        SensorType.SHORT_TERM_FUEL_TRIM -> copy(shortTermFuelTrimPercent = reading.value, updatedAtMs = nowMs)
+        SensorType.LONG_TERM_FUEL_TRIM -> copy(longTermFuelTrimPercent = reading.value, updatedAtMs = nowMs)
+        SensorType.COMMANDED_LAMBDA -> copy(commandedLambda = reading.value, updatedAtMs = nowMs)
+        SensorType.ABSOLUTE_LOAD -> copy(absoluteLoadPercent = reading.value, updatedAtMs = nowMs)
+        SensorType.RUN_TIME -> copy(runTimeSeconds = reading.value, updatedAtMs = nowMs)
     }
 
     private companion object {

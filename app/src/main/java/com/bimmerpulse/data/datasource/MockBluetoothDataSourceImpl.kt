@@ -87,6 +87,19 @@ class MockBluetoothDataSourceImpl(
                 cleanCmd == "010B" -> "41 0B 5D\r\n>"    // 93 kPa manifold
                 cleanCmd == "0133" -> "41 33 66\r\n>"    // 102 kPa barometric
                 cleanCmd == "0123" -> "41 23 06 5D\r\n>" // 16290 kPa fuel rail
+                cleanCmd == "0162" -> "41 62 83\r\n>"    // 6 % torque (field log)
+                cleanCmd == "010F" -> "41 0F 59\r\n>"    // 49 °C intake air (field log)
+                cleanCmd == "0146" -> "41 46 3F\r\n>"    // 23 °C ambient (field log)
+                cleanCmd == "0111" -> "41 11 23\r\n>"    // 13.7 % throttle (field log)
+                cleanCmd == "0149" -> "41 49 00\r\n>"    // 0 % pedal
+                cleanCmd == "010E" -> "41 0E 8A\r\n>"    // 5 ° timing
+                cleanCmd == "012F" -> "41 2F A6\r\n>"    // 65 % fuel
+                cleanCmd == "013C" -> "41 3C 12 C0\r\n>" // 440 °C catalyst
+                cleanCmd == "0106" -> "41 06 81\r\n>"    // +0.8 % short term trim
+                cleanCmd == "0107" -> "41 07 7E\r\n>"    // -1.6 % long term trim
+                cleanCmd == "0144" -> "41 44 80 00\r\n>" // lambda 1.00
+                cleanCmd == "0143" -> "41 43 00 33\r\n>" // 20 % absolute load
+                cleanCmd == "011F" -> "41 1F 02 58\r\n>" // 600 s run time
                 // Mode 22 (UDS ReadDataByIdentifier): positive response = 62 + DID + data.
                 // The DID values are placeholders; real BMW DIDs are verified in Step 2+.
                 cleanCmd.length == 6 && cleanCmd.startsWith("22") ->
@@ -116,6 +129,16 @@ class MockBluetoothDataSourceImpl(
             "0105" -> one("05", minOf(90.0, 45 + seconds * 0.5) + 40)
             "0133" -> one("33", 101.0)
             "0142" -> two("42", 14_100.0)
+            "0111" -> one("11", (14 + throttle * 80) * 255 / 100)
+            "0149" -> one("49", throttle * 95 * 255 / 100)
+            "010E" -> one("0E", (12 - throttle * 9 + 64) * 2)
+            "0143" -> two("43", (20 + throttle * 160) * 255 / 100)
+            "0162" -> one("62", 125 + 5 + throttle * 85)
+            "0144" -> two("44", (1.0 - throttle * 0.15) * 32_768)
+            "0106" -> one("06", 128 + (throttle * 6 - 3) * 128 / 100)
+            "010F" -> one("0F", 35 + throttle * 15 + 40)
+            "013C" -> two("3C", (400 + throttle * 400 + 40) * 10)
+            "011F" -> two("1F", seconds)
             else -> null
         }
     }

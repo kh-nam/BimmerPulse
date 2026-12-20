@@ -22,6 +22,11 @@ internal data class GaugeSpec(
     val alertSensor: SensorType? = null,
     /** Shown in the editor; null if the gauge needs no explanation. */
     val note: String? = null,
+    /**
+     * False if the PID is only listed in the test car's supported-PID bitmap and no answer of it has been
+     * logged yet; the editor says so, since the value may stay empty (NO DATA) or need checking.
+     */
+    val checkedOnCar: Boolean = true,
     val value: (SensorMetrics) -> Double?
 )
 
@@ -46,6 +51,46 @@ internal val GaugeId.spec: GaugeSpec
         GaugeId.MANIFOLD -> GaugeSpec(
             "Intake pressure", "kPa", 0, 20.0, 260.0, note = "Absolute manifold pressure"
         ) { it.manifoldPressureKpa }
+        GaugeId.THROTTLE -> GaugeSpec("Throttle", "%", 0, 0.0, 100.0, note = "Throttle plate opening") {
+            it.throttlePercent
+        }
+        GaugeId.PEDAL -> GaugeSpec(
+            "Pedal", "%", 0, 0.0, 100.0, note = "Accelerator pedal position", checkedOnCar = false
+        ) { it.acceleratorPedalPercent }
+        GaugeId.TIMING -> GaugeSpec(
+            "Timing", "°", 1, -10.0, 40.0, note = "Ignition advance, ° before TDC", checkedOnCar = false
+        ) { it.timingAdvanceDeg }
+        GaugeId.ABSOLUTE_LOAD -> GaugeSpec(
+            "Absolute load", "%", 0, 0.0, 250.0, note = "Air charge per stroke; above 100 % under boost",
+            checkedOnCar = false
+        ) { it.absoluteLoadPercent }
+        GaugeId.TORQUE -> GaugeSpec(
+            "Torque", "%", 0, -20.0, 100.0, note = "% of the engine's reference torque"
+        ) { it.actualTorquePercent }
+        GaugeId.LAMBDA -> GaugeSpec(
+            "Lambda", "λ", 2, 0.7, 1.3, note = "Commanded; 1.00 = stoichiometric, < 1 = rich", checkedOnCar = false
+        ) { it.commandedLambda }
+        GaugeId.SHORT_FUEL_TRIM -> GaugeSpec(
+            "Fuel trim (short)", "%", 1, -25.0, 25.0, note = "Bank 1; + = adding fuel", checkedOnCar = false
+        ) { it.shortTermFuelTrimPercent }
+        GaugeId.LONG_FUEL_TRIM -> GaugeSpec(
+            "Fuel trim (long)", "%", 1, -25.0, 25.0, note = "Bank 1, learned; + = adding fuel", checkedOnCar = false
+        ) { it.longTermFuelTrimPercent }
+        GaugeId.INTAKE_AIR -> GaugeSpec("Intake air", "°C", 0, -20.0, 80.0, note = "Intake air temperature") {
+            it.intakeAirTempC
+        }
+        GaugeId.CATALYST -> GaugeSpec(
+            "Catalyst", "°C", 0, 0.0, 1_000.0, note = "Catalyst temperature, bank 1 sensor 1", checkedOnCar = false
+        ) { it.catalystTempC }
+        GaugeId.AMBIENT -> GaugeSpec("Outside", "°C", 0, -30.0, 50.0, note = "Ambient air temperature") {
+            it.ambientAirTempC
+        }
+        GaugeId.FUEL_LEVEL -> GaugeSpec("Fuel", "%", 0, 0.0, 100.0, note = "Fuel tank level", checkedOnCar = false) {
+            it.fuelLevelPercent
+        }
+        GaugeId.RUN_TIME -> GaugeSpec(
+            "Run time", "min", 0, 0.0, 120.0, note = "Minutes since engine start", checkedOnCar = false
+        ) { metrics -> metrics.runTimeSeconds?.let { it / 60.0 } }
     }
 
 /** One dashboard gauge in its chosen style. */

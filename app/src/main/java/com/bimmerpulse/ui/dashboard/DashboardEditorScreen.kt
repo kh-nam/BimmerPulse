@@ -262,7 +262,7 @@ private fun ReorderableCollectionItemScope.ShownGaugeRow(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(spec.label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Text(spec.note ?: spec.unit, color = DashboardColors.label, fontSize = 11.sp, maxLines = 2)
+                GaugeDescription(spec)
             }
             SingleChoiceSegmentedButtonRow {
                 GaugeStyle.entries.forEachIndexed { index, style ->
@@ -303,6 +303,7 @@ private fun HiddenGaugeRow(id: GaugeId, extraPids: Int, onAdd: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 4.dp)) {
             Column(modifier = Modifier.weight(1f).padding(vertical = 10.dp)) {
                 Text(spec.label, color = Color.White, fontSize = 15.sp)
+                GaugeDescription(spec)
                 Text(cost, color = DashboardColors.label, fontSize = 11.sp)
             }
             IconButton(onClick = onAdd) {
@@ -312,11 +313,21 @@ private fun HiddenGaugeRow(id: GaugeId, extraPids: Int, onAdd: () -> Unit) {
     }
 }
 
+/** The note (or unit), and a marker if the PID has not been seen answering on the test car yet. */
+@Composable
+private fun GaugeDescription(spec: GaugeSpec) {
+    Text(spec.note ?: spec.unit, color = DashboardColors.label, fontSize = 11.sp, maxLines = 2)
+    if (!spec.checkedOnCar) {
+        Text("Unchecked on car", color = DashboardColors.warning, fontSize = 11.sp, maxLines = 1)
+    }
+}
+
 @Preview(widthDp = 400, heightDp = 860)
 @Composable
 private fun DashboardEditorPreview() {
     DashboardEditorContent(
-        layout = DashboardLayout.DEFAULT.remove(GaugeId.LOAD).withStyle(GaugeId.SPEED, GaugeStyle.TILE),
+        layout = DashboardLayout.DEFAULT.remove(GaugeId.LOAD).withStyle(GaugeId.SPEED, GaugeStyle.TILE)
+            .add(GaugeId.INTAKE_AIR).add(GaugeId.CATALYST),
         onBack = {}, onMoveWhileDragging = { _, _ -> }, onDragFinished = {}, onShift = { _, _ -> },
         onStyle = { _, _ -> }, onRemove = {}, onAdd = {}, onReset = {}
     )

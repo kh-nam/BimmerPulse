@@ -19,7 +19,9 @@ object ObdProtocolParser {
      * Parses a Mode 01 response for [command] (e.g. "010C" with "41 0C 1A F8\r\n>").
      * Supported PIDs: 05 coolant, 0C RPM, 0D speed, 42 control module (battery) voltage, and the extended
      * 04 engine load, 0B intake manifold pressure, 33 barometric pressure, 23 fuel rail pressure,
-     * 62 actual torque (%), 63 reference torque (Nm).
+     * 62 actual torque (%), 63 reference torque (Nm), 0F intake air temp, 46 ambient temp, 11 throttle,
+     * 49 accelerator pedal D, 0E timing advance, 2F fuel level, 3C catalyst temp B1S1, 06/07 short/long term
+     * fuel trim B1, 44 commanded lambda, 43 absolute load, 1F run time.
      */
     fun parseStandard(command: String, rawResponse: String): ObdParseResult {
         val cmd = clean(command)
@@ -48,6 +50,18 @@ object ObdProtocolParser {
             "23" -> reading(SensorType.FUEL_RAIL_PRESSURE, 2) { (it[0] * 256 + it[1]) * 10.0 }
             "62" -> reading(SensorType.ACTUAL_TORQUE, 1) { it[0] - 125.0 }
             "63" -> reading(SensorType.REFERENCE_TORQUE, 2) { (it[0] * 256 + it[1]).toDouble() }
+            "0F" -> reading(SensorType.INTAKE_AIR_TEMP, 1) { it[0] - 40.0 }
+            "46" -> reading(SensorType.AMBIENT_AIR_TEMP, 1) { it[0] - 40.0 }
+            "11" -> reading(SensorType.THROTTLE_POSITION, 1) { it[0] * 100.0 / 255.0 }
+            "49" -> reading(SensorType.ACCELERATOR_PEDAL, 1) { it[0] * 100.0 / 255.0 }
+            "0E" -> reading(SensorType.TIMING_ADVANCE, 1) { it[0] / 2.0 - 64.0 }
+            "2F" -> reading(SensorType.FUEL_LEVEL, 1) { it[0] * 100.0 / 255.0 }
+            "3C" -> reading(SensorType.CATALYST_TEMP, 2) { (it[0] * 256 + it[1]) / 10.0 - 40.0 }
+            "06" -> reading(SensorType.SHORT_TERM_FUEL_TRIM, 1) { (it[0] - 128) * 100.0 / 128.0 }
+            "07" -> reading(SensorType.LONG_TERM_FUEL_TRIM, 1) { (it[0] - 128) * 100.0 / 128.0 }
+            "44" -> reading(SensorType.COMMANDED_LAMBDA, 2) { (it[0] * 256 + it[1]) * 2.0 / 65_536.0 }
+            "43" -> reading(SensorType.ABSOLUTE_LOAD, 2) { (it[0] * 256 + it[1]) * 100.0 / 255.0 }
+            "1F" -> reading(SensorType.RUN_TIME, 2) { (it[0] * 256 + it[1]).toDouble() }
             else -> ObdParseResult.Malformed("Unsupported PID: $pid")
         }
     }
