@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -53,6 +54,7 @@ import com.bimmerpulse.domain.model.DashboardAlerts
 import com.bimmerpulse.domain.model.SensorMetrics
 import com.bimmerpulse.domain.model.StopReason
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Keeps the dashboard polling while the calling screen is started (visible). Used by the dashboard and its layout
@@ -118,7 +120,7 @@ fun DashboardContent(
         containerColor = DashboardColors.background
     ) { padding ->
         LazyVerticalGrid(
-            columns = GridCells.Fixed(GRID_COLUMNS),
+            columns = DashboardGridCells,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
@@ -162,10 +164,28 @@ fun DashboardContent(
     }
 }
 
-/** 6 columns: an arc gauge takes half the width (3), a tile a third (2). */
-private const val GRID_COLUMNS = 6
+/** Spans in [DashboardGridCells] columns: on a phone in portrait an arc gauge takes half the width, a tile a third. */
 private const val ARC_SPAN = 3
 private const val TILE_SPAN = 2
+
+/** Columns per ~[GRID_STEP_DP] of width; a multiple of both spans, so rows of arcs and of tiles pack without gaps. */
+private const val COLUMNS_PER_STEP = 6
+private const val GRID_STEP_DP = 400f
+
+/**
+ * Dashboard grid columns for a content width of [widthDp]: 6 on a phone in portrait, 12 on a phone in landscape,
+ * 18 or more on a tablet. Gauges keep their phone-portrait size instead of growing with the width (a fixed 6 made
+ * an arc gauge in landscape half the screen wide and taller than the screen).
+ */
+internal fun dashboardColumns(widthDp: Float): Int =
+    COLUMNS_PER_STEP * maxOf(1, (widthDp / GRID_STEP_DP).roundToInt())
+
+private object DashboardGridCells : GridCells {
+    override fun Density.calculateCrossAxisCellSizes(availableSize: Int, spacing: Int): List<Int> {
+        val columns = dashboardColumns(availableSize.toDp().value)
+        return with(GridCells.Fixed(columns)) { calculateCrossAxisCellSizes(availableSize, spacing) }
+    }
+}
 
 @Composable
 private fun StatusChip(status: DashboardStatus) {
@@ -267,6 +287,19 @@ private fun DashboardLivePreview() {
         state = DashboardUiState(
             status = DashboardStatus.Live, metrics = metrics, alerts = DashboardAlerts.evaluate(metrics), isMock = true
         ),
+        onRetry = {}, onBack = {}
+    )
+}
+
+@Preview(widthDp = 891, heightDp = 411)
+@Composable
+private fun DashboardLandscapePreview() {
+    val metrics = SensorMetrics(
+        rpm = 4_350.0, speedKmh = 96.0, coolantTempC = 85.0, batteryVoltage = 14.1, engineLoadPercent = 62.0,
+        manifoldPressureKpa = 180.0, barometricPressureKpa = 101.0, fuelRailPressureKpa = 25_000.0
+    )
+    DashboardContent(
+        state = DashboardUiState(status = DashboardStatus.Live, metrics = metrics, isMock = true),
         onRetry = {}, onBack = {}
     )
 }
