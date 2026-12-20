@@ -3,6 +3,7 @@ package com.bimmerpulse.data.repository
 import com.bimmerpulse.data.parser.ObdProtocolParser
 import com.bimmerpulse.data.session.AdapterInit
 import com.bimmerpulse.data.session.ObdSession
+import com.bimmerpulse.data.session.SessionUser
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
 import com.bimmerpulse.domain.model.ConnectionState
 import com.bimmerpulse.domain.model.ObdCommand
@@ -13,6 +14,7 @@ import com.bimmerpulse.domain.model.VehicleMetricsEvent
 import com.bimmerpulse.domain.repository.VehicleRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 
@@ -25,11 +27,15 @@ import kotlinx.coroutines.flow.flow
  * - A cycle where no sensor answers counts as a failure; [maxFailedCycles] in a row means the
  *   vehicle stopped answering (e.g. ignition off) and polling stops (N-2).
  * - If the Bluetooth link drops, it reconnects up to [maxReconnectAttempts] times (N-2).
+ * - Polling claims the session ([SessionUser.DASHBOARD]) for its whole run, so diagnostics cannot change the
+ *   adapter state under it. If diagnostics already hold the session, polling stops with SESSION_BUSY.
  */
 class VehicleRepositoryImpl(
     private val session: ObdSession,
     /** What to poll, in order; a command with [ObdCommand.everyNthCycle] > 1 is only asked every Nth cycle. */
     private val commands: List<ObdCommand> = ObdCommand.CORE,
+    /** Per-command "ask every Nth cycle" that replaces [ObdCommand.everyNthCycle] (e.g. a screen's own schedule). */
+    private val everyNthCycleOverrides: Map<ObdCommand, Int> = emptyMap(),
     private val pollIntervalMs: Long = 100,
     private val queryTimeoutMs: Long = 1_000,
     private val maxFailedCycles: Int = 3,
@@ -41,13 +47,25 @@ class VehicleRepositoryImpl(
     private val dataSource get() = session.source
 
     override fun observeMetrics(): Flow<VehicleMetricsEvent> = flow {
+        if (!session.claim(SessionUser.DASHBOARD)) {
+            emit(VehicleMetricsEvent.Stopped(StopReason.SESSION_BUSY))
+            return@flow
+        }
+        try {
+            poll()
+        } finally {
+            session.release(SessionUser.DASHBOARD)
+        }
+    }
+
+    private suspend fun FlowCollector<VehicleMetricsEvent>.poll() {
         var device = connectedDevice() ?: run {
             emit(VehicleMetricsEvent.Stopped(StopReason.CONNECTION_LOST))
-            return@flow
+            return
         }
         if (!initializeAdapter()) {
             emit(VehicleMetricsEvent.Stopped(StopReason.NO_RESPONSE))
-            return@flow
+            return
         }
 
         var metrics = SensorMetrics()
@@ -60,12 +78,12 @@ class VehicleRepositoryImpl(
                 device = current
             } else if (!reconnect(device)) {
                 emit(VehicleMetricsEvent.Stopped(StopReason.CONNECTION_LOST))
-                return@flow
+                return
             }
 
             var anySuccess = false
             for (command in commands) {
-                if (cycle % command.everyNthCycle != 0) continue // slow-changing value: not this cycle
+                if (cycle % everyNthCycle(command) != 0) continue // slow-changing value: not this cycle
                 val raw = session.query(command.code, queryTimeoutMs) ?: continue
                 val result = ObdProtocolParser.parseStandard(command.code, raw)
                 if (result is ObdParseResult.Reading) {
@@ -79,11 +97,14 @@ class VehicleRepositoryImpl(
             failedCycles = if (anySuccess) 0 else failedCycles + 1
             if (failedCycles >= maxFailedCycles) {
                 emit(VehicleMetricsEvent.Stopped(StopReason.NO_RESPONSE))
-                return@flow
+                return
             }
             delay(pollIntervalMs)
         }
     }
+
+    private fun everyNthCycle(command: ObdCommand): Int =
+        (everyNthCycleOverrides[command] ?: command.everyNthCycle).coerceAtLeast(1)
 
     private suspend fun connectedDevice(): BluetoothDeviceModel? =
         (dataSource.connectionState.first() as? ConnectionState.Connected)

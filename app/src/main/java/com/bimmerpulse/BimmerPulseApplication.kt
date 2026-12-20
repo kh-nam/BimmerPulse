@@ -52,7 +52,8 @@ class BimmerPulseApplication : Application() {
     val mockSession: ObdSession by lazy {
         ObdSession(
             ReadOnlyBluetoothDataSource(
-                LoggingBluetoothDataSource(MockBluetoothDataSourceImpl(), sessionLogger, "mock")
+                // Animated so the dashboard gauges move without a car.
+                LoggingBluetoothDataSource(MockBluetoothDataSourceImpl(animate = true), sessionLogger, "mock")
             )
         )
     }

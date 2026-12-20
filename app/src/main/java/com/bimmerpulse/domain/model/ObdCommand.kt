@@ -32,5 +32,26 @@ enum class ObdCommand(val code: String, val everyNthCycle: Int = 1) {
 
         /** Everything else; boost needs [MANIFOLD_PRESSURE] + [BAROMETRIC_PRESSURE], torque in Nm needs both torques. */
         val EXTENDED: List<ObdCommand> = entries - CORE.toSet()
+
+        /**
+         * What the dashboard polls. Torque is left out until the reference torque (648 Nm on the test car, above the
+         * B58 rating) is checked against a log under load.
+         */
+        val DASHBOARD: List<ObdCommand> = listOf(
+            ENGINE_RPM, VEHICLE_SPEED, MANIFOLD_PRESSURE, ENGINE_LOAD,
+            FUEL_RAIL_PRESSURE, COOLANT_TEMP, BATTERY_VOLTAGE, BAROMETRIC_PRESSURE
+        )
+
+        /**
+         * Dashboard schedule: RPM, speed and boost every cycle; the rest less often. On the field-log adapter
+         * (~180 ms per query) that is ~4.2 queries, ~0.75 s per cycle on average, instead of ~1.4 s for all 8.
+         * Cycle 0 asks everything, so every gauge gets a value right away.
+         */
+        val DASHBOARD_EVERY_NTH_CYCLE: Map<ObdCommand, Int> = mapOf(
+            ENGINE_LOAD to 2,
+            FUEL_RAIL_PRESSURE to 3,
+            COOLANT_TEMP to 5,
+            BATTERY_VOLTAGE to 10
+        )
     }
 }

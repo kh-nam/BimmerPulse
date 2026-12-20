@@ -4,6 +4,7 @@ import com.bimmerpulse.data.datasource.ReadOnlyBluetoothDataSource
 import com.bimmerpulse.data.logging.LogType
 import com.bimmerpulse.data.logging.ObdSessionLogger
 import com.bimmerpulse.data.session.ObdSession
+import com.bimmerpulse.data.session.SessionUser
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
 import com.bimmerpulse.domain.model.ConnectionState
 import com.bimmerpulse.domain.repository.BluetoothDataSource
@@ -57,6 +58,7 @@ class ProbeViewModelTest {
     private val dispatcher = UnconfinedTestDispatcher()
     private lateinit var adapter: FakeAdapter
     private lateinit var logger: ObdSessionLogger
+    private lateinit var session: ObdSession
     private lateinit var viewModel: ProbeViewModel
 
     @Before
@@ -64,7 +66,7 @@ class ProbeViewModelTest {
         Dispatchers.setMain(dispatcher)
         adapter = FakeAdapter { "OK\r\r>" }
         logger = ObdSessionLogger(File(tmp.root, "logs"))
-        val session = ObdSession(ReadOnlyBluetoothDataSource(adapter))
+        session = ObdSession(ReadOnlyBluetoothDataSource(adapter))
         viewModel = ProbeViewModel(sessionProvider = { session }, logger = logger, ioDispatcher = dispatcher)
     }
 
@@ -302,6 +304,38 @@ class ProbeViewModelTest {
         assertFalse(state.isRecon)
         assertTrue(state.reconResult!!.startsWith("Stopped"))
         assertTrue(logText().contains("RECON stopped by user"))
+    }
+
+    @Test
+    fun while_the_dashboard_polls_commands_scan_and_recon_are_refused_without_sending() {
+        session.claim(SessionUser.DASHBOARD)
+
+        viewModel.sendCommand("010C")
+        assertTrue(viewModel.uiState.value.message!!.contains("dashboard"))
+        viewModel.dismissMessage()
+
+        viewModel.startScan("1000", "1001", 0)
+        assertTrue(viewModel.uiState.value.message!!.contains("dashboard"))
+        assertFalse(viewModel.uiState.value.isScanning)
+        viewModel.dismissMessage()
+
+        viewModel.startRecon()
+        assertTrue(viewModel.uiState.value.message!!.contains("dashboard"))
+        assertFalse(viewModel.uiState.value.isRecon)
+
+        assertTrue(adapter.sent.isEmpty())
+        assertEquals(SessionUser.DASHBOARD, session.activeUser.value)
+    }
+
+    @Test
+    fun diagnostics_hold_the_session_only_while_running() {
+        var heldDuringCommand: SessionUser? = null
+        adapter.responder = { heldDuringCommand = session.activeUser.value; "OK\r\r>" }
+
+        viewModel.sendCommand("ATI")
+
+        assertEquals(SessionUser.DIAGNOSTICS, heldDuringCommand)
+        assertNull(session.activeUser.value)
     }
 
     @Test

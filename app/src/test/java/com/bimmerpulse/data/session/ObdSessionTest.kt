@@ -17,7 +17,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ObdSessionTest {
@@ -135,6 +137,41 @@ class ObdSessionTest {
 
         assertEquals("010C\r41 0C 1A F8\r\r>", session.query("010C", 1_000))
         assertEquals(listOf("010C"), elm.sent)
+    }
+
+    @Test
+    fun claim_is_exclusive_does_not_nest_and_only_the_holder_releases_it() {
+        val session = ObdSession(FakeElm(CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)))
+
+        assertTrue(session.claim(SessionUser.DASHBOARD))
+        assertFalse(session.claim(SessionUser.DIAGNOSTICS))
+        assertFalse(session.claim(SessionUser.DASHBOARD))
+
+        session.release(SessionUser.DIAGNOSTICS) // not the holder: ignored
+        assertEquals(SessionUser.DASHBOARD, session.activeUser.value)
+
+        session.release(SessionUser.DASHBOARD)
+        assertNull(session.activeUser.value)
+        assertTrue(session.claim(SessionUser.DIAGNOSTICS))
+    }
+
+    @Test
+    fun withClaim_runs_the_block_only_when_free_and_releases_even_on_failure() = runTest {
+        val session = ObdSession(FakeElm(backgroundScope))
+
+        assertEquals(42, session.withClaim(SessionUser.DIAGNOSTICS) { 42 })
+        assertNull(session.activeUser.value)
+
+        try {
+            session.withClaim(SessionUser.DIAGNOSTICS) { throw IllegalStateException("boom") }
+        } catch (_: IllegalStateException) {
+        }
+        assertNull(session.activeUser.value)
+
+        session.claim(SessionUser.DASHBOARD)
+        var ran = false
+        assertNull(session.withClaim(SessionUser.DIAGNOSTICS) { ran = true })
+        assertFalse(ran)
     }
 
     @Test

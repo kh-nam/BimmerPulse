@@ -11,7 +11,9 @@ import com.bimmerpulse.data.probe.DidScanner
 import com.bimmerpulse.data.probe.ReconRunner
 import com.bimmerpulse.data.session.AdapterInit
 import com.bimmerpulse.data.session.ObdSession
+import com.bimmerpulse.data.session.SessionUser
 import com.bimmerpulse.domain.model.ConnectionState
+import com.bimmerpulse.ui.common.sessionBusyMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +50,8 @@ data class ProbeUiState(
  * Diagnostics: free-form (whitelisted) commands, DID range scan, log markers and log sharing.
  * Commands go through the shared [ObdSession] from [sessionProvider], whose source is read-only
  * wrapped, so forbidden commands are rejected there. File I/O runs on [ioDispatcher].
+ * Every command sequence, scan and recon claims the session ([SessionUser.DIAGNOSTICS]); while the dashboard
+ * polls, they are refused with a message instead of changing the adapter state under the polling loop.
  */
 class ProbeViewModel(
     private val sessionProvider: () -> ObdSession,
@@ -149,10 +153,14 @@ class ProbeViewModel(
                 return@launch
             }
             sequenceMutex.withLock {
+                val session = claimSession() ?: run {
+                    _uiState.update { it.copy(isRecon = false, reconStatus = "") }
+                    return@withLock
+                }
                 try {
                     val trimmed = userNote.trim()
                     if (trimmed.isNotEmpty()) note("RECON note: ${ObdSessionLogger.sanitize(trimmed)}")
-                    val summary = ReconRunner(sessionProvider(), ::note).run { p ->
+                    val summary = ReconRunner(session, ::note).run { p ->
                         _uiState.update {
                             it.copy(reconStatus = "${p.done}/${p.total}  [${p.stepIndex}/${p.stepCount}] ${p.title}: ${p.command}")
                         }
@@ -172,6 +180,7 @@ class ProbeViewModel(
                     _uiState.update { it.copy(reconResult = "Stopped. The log so far can still be shared.") }
                     throw e
                 } finally {
+                    session.release(SessionUser.DIAGNOSTICS)
                     _uiState.update { it.copy(isRecon = false, reconStatus = "") }
                     refreshLogs()
                 }
@@ -198,10 +207,11 @@ class ProbeViewModel(
 
         scanJob = viewModelScope.launch {
             sequenceMutex.withLock {
+                val session = claimSession() ?: return@withLock
                 _uiState.update { it.copy(isScanning = true, message = null, foundDids = emptyList(), scanStatus = "Starting...") }
-                note("SCAN start 22%04X..22%04X delay=%dms".format(start, end, pause))
                 try {
-                    val result = DidScanner(sessionProvider(), requestDelayMs = pause).scan(start..end) { p ->
+                    note("SCAN start 22%04X..22%04X delay=%dms".format(start, end, pause))
+                    val result = DidScanner(session, requestDelayMs = pause).scan(start..end) { p ->
                         _uiState.update {
                             it.copy(
                                 scanStatus = "${p.scanned}/${p.total}  (22${p.current})",
@@ -217,6 +227,7 @@ class ProbeViewModel(
                     logger.log(LogType.NOTE, "SCAN stopped by user")
                     throw e
                 } finally {
+                    session.release(SessionUser.DIAGNOSTICS)
                     _uiState.update { it.copy(isScanning = false) }
                     refreshLogs()
                 }
@@ -232,22 +243,32 @@ class ProbeViewModel(
         if (_uiState.value.isScanning || _uiState.value.isRecon) return
         viewModelScope.launch {
             sequenceMutex.withLock {
+                val session = claimSession() ?: return@withLock
                 _uiState.update { it.copy(isBusy = true, message = null) }
                 try {
                     for (command in commands) {
                         addTranscript("> $command")
-                        val raw = sessionProvider().query(command, timeoutFor(command))
+                        val raw = session.query(command, timeoutFor(command))
                         addTranscript(raw?.let { ObdSessionLogger.sanitize(it) } ?: "(no response)")
                     }
                 } catch (e: ForbiddenCommandException) {
                     note("BLOCKED: ${ObdSessionLogger.sanitize(e.command)}")
                     _uiState.update { it.copy(message = "Blocked by the read-only whitelist (only 01xx, 22xxxx and allowed AT commands): ${e.command}") }
                 } finally {
+                    session.release(SessionUser.DIAGNOSTICS)
                     _uiState.update { it.copy(isBusy = false) }
                     refreshLogs()
                 }
             }
         }
+    }
+
+    /** Claims the current session for diagnostics; if it is taken, says why and returns null. */
+    private fun claimSession(): ObdSession? {
+        val session = sessionProvider()
+        if (session.claim(SessionUser.DIAGNOSTICS)) return session
+        _uiState.update { it.copy(message = sessionBusyMessage(session.activeUser.value)) }
+        return null
     }
 
     /** The first OBD request may trigger protocol detection, so it gets the long timeout. */

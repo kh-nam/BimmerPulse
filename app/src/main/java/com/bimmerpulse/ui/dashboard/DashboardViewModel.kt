@@ -1,0 +1,142 @@
+package com.bimmerpulse.ui.dashboard
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.bimmerpulse.data.session.ObdSession
+import com.bimmerpulse.domain.model.ConnectionState
+import com.bimmerpulse.domain.model.DashboardAlert
+import com.bimmerpulse.domain.model.DashboardAlerts
+import com.bimmerpulse.domain.model.SensorMetrics
+import com.bimmerpulse.domain.model.StopReason
+import com.bimmerpulse.domain.model.VehicleMetricsEvent
+import com.bimmerpulse.domain.usecase.ObserveVehicleMetricsUseCase
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+sealed interface DashboardStatus {
+    /** Not polling (screen not shown). */
+    data object Idle : DashboardStatus
+
+    /** Adapter reset and protocol warm-up; can take several seconds. */
+    data object Starting : DashboardStatus
+
+    /** Values are arriving. */
+    data object Live : DashboardStatus
+
+    /** The Bluetooth link dropped; the repository is reconnecting (up to 3 times, N-2). Values shown are stale. */
+    data object Reconnecting : DashboardStatus
+
+    /** Polling ended on its own (N-2): vehicle silent, link lost, or the adapter is busy with diagnostics. */
+    data class Stopped(val reason: StopReason) : DashboardStatus
+}
+
+data class DashboardUiState(
+    val status: DashboardStatus = DashboardStatus.Idle,
+    val metrics: SensorMetrics = SensorMetrics(),
+    /** Most severe first. */
+    val alerts: List<DashboardAlert> = emptyList(),
+    val isMock: Boolean = false
+)
+
+/**
+ * Runs the dashboard polling while the screen is visible: the screen calls [start] when it is shown and [stop]
+ * when it is hidden, so the adapter is free for diagnostics otherwise.
+ *
+ * @param sessionProvider the session of the current mode (mock or real), read on every [start].
+ * @param observeMetricsFor builds the polling use case for a session (the dashboard's PID list and schedule).
+ * @param stopGraceMs a [stop] only takes effect after this delay, and a [start] within it keeps the running poll.
+ *   A rotation or a quick app switch then does not cost a new adapter reset and warm-up (several seconds).
+ */
+class DashboardViewModel(
+    private val sessionProvider: () -> ObdSession,
+    private val observeMetricsFor: (ObdSession) -> ObserveVehicleMetricsUseCase,
+    private val stopGraceMs: Long = 5_000
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(DashboardUiState())
+    val uiState: StateFlow<DashboardUiState> = _uiState.asStateFlow()
+
+    private var pollJob: Job? = null
+
+    /** Cancelled poll that may still be releasing the session; the next poll waits for it. */
+    private var stoppedJob: Job? = null
+    private var pendingStop: Job? = null
+
+    /** Starts polling unless it already runs. Also used to retry after [DashboardStatus.Stopped]. */
+    fun start() {
+        pendingStop?.cancel()
+        pendingStop = null
+        if (pollJob?.isActive == true) return
+        val session = sessionProvider()
+        val previous = stoppedJob
+        _uiState.value = DashboardUiState(status = DashboardStatus.Starting)
+
+        pollJob = viewModelScope.launch {
+            previous?.join() // its claim on the session is released only when its cancellation completes
+            val linkWatcher = launch {
+                session.source.connectionState.collect { link -> onLinkState(link) }
+            }
+            try {
+                observeMetricsFor(session)().collect { event ->
+                    when (event) {
+                        is VehicleMetricsEvent.Update -> _uiState.update {
+                            it.copy(
+                                status = DashboardStatus.Live,
+                                metrics = event.metrics,
+                                alerts = DashboardAlerts.evaluate(event.metrics)
+                            )
+                        }
+                        is VehicleMetricsEvent.Stopped -> _uiState.update {
+                            it.copy(status = DashboardStatus.Stopped(event.reason))
+                        }
+                    }
+                }
+            } finally {
+                linkWatcher.cancel()
+            }
+        }
+    }
+
+    /**
+     * Stops polling after [stopGraceMs], or right away if [immediately] (leaving the screen on purpose, so
+     * diagnostics can use the adapter at once). Cancelling the poll releases the adapter session.
+     * A final [DashboardStatus.Stopped] is kept so the screen can still say why polling ended.
+     */
+    fun stop(immediately: Boolean = false) {
+        pendingStop?.cancel()
+        pendingStop = null
+        if (immediately || stopGraceMs <= 0) {
+            stopNow()
+        } else {
+            pendingStop = viewModelScope.launch {
+                delay(stopGraceMs)
+                stopNow()
+            }
+        }
+    }
+
+    private fun stopNow() {
+        pollJob?.let {
+            it.cancel()
+            stoppedJob = it
+        }
+        pollJob = null
+        _uiState.update { if (it.status is DashboardStatus.Stopped) it else it.copy(status = DashboardStatus.Idle) }
+    }
+
+    private fun onLinkState(link: ConnectionState) {
+        _uiState.update { state ->
+            when {
+                link is ConnectionState.Connected -> state.copy(isMock = link.isMock)
+                // Only after values arrived: a link that is down from the start ends polling right away.
+                state.status == DashboardStatus.Live -> state.copy(status = DashboardStatus.Reconnecting)
+                else -> state
+            }
+        }
+    }
+}

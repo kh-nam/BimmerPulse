@@ -13,10 +13,22 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.roundToInt
 
+/**
+ * Simulated adapter for indoor testing. Fixed values by default (the idle values of the field logs where known);
+ * with [animate] the main sensors follow a 12 s accelerate/decelerate cycle and the coolant warms up, so the
+ * dashboard gauges and warnings can be checked without a car.
+ */
 class MockBluetoothDataSourceImpl(
-    private val scope: CoroutineScope = CoroutineScope(Dispatchers.IO)
+    private val scope: CoroutineScope = CoroutineScope(Dispatchers.IO),
+    private val animate: Boolean = false,
+    private val clockMs: () -> Long = System::currentTimeMillis
 ) : BluetoothDataSource {
+
+    private val startMs = clockMs()
 
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     override val connectionState: Flow<ConnectionState> = _connectionState.asStateFlow()
@@ -62,7 +74,8 @@ class MockBluetoothDataSourceImpl(
             delay(50) // Simulate OBD query response time
             // ELM327 ignores spaces, so "AT Z" and "ATZ" are the same command.
             val cleanCmd = command.filterNot { it.isWhitespace() }.uppercase()
-            val mockResponse = when {
+            val animated = if (animate) animatedResponse(cleanCmd, (clockMs() - startMs) / 1000.0) else null
+            val mockResponse = animated ?: when {
                 cleanCmd == "ATZ" || cleanCmd == "ATI" -> "ELM327 v1.5\r\n>"
                 cleanCmd == "0100" -> "41 00 BE 3F A8 13\r\n>" // supported PIDs (protocol warm-up)
                 cleanCmd.startsWith("AT") -> "OK\r\n>"
@@ -70,6 +83,10 @@ class MockBluetoothDataSourceImpl(
                 cleanCmd == "010D" -> "41 0D 50\r\n>"    // 80 km/h
                 cleanCmd == "0105" -> "41 05 7B\r\n>"    // 83 °C
                 cleanCmd == "0142" -> "41 42 37 2C\r\n>" // 14.124 V
+                cleanCmd == "0104" -> "41 04 16\r\n>"    // 8.6 % load
+                cleanCmd == "010B" -> "41 0B 5D\r\n>"    // 93 kPa manifold
+                cleanCmd == "0133" -> "41 33 66\r\n>"    // 102 kPa barometric
+                cleanCmd == "0123" -> "41 23 06 5D\r\n>" // 16290 kPa fuel rail
                 // Mode 22 (UDS ReadDataByIdentifier): positive response = 62 + DID + data.
                 // The DID values are placeholders; real BMW DIDs are verified in Step 2+.
                 cleanCmd.length == 6 && cleanCmd.startsWith("22") ->
@@ -80,5 +97,30 @@ class MockBluetoothDataSourceImpl(
             _incomingDataStream.emit(mockResponse)
         }
         return true
+    }
+
+    /** Animated value for the dashboard PIDs at [seconds] since creation; null for everything else. */
+    private fun animatedResponse(cmd: String, seconds: Double): String? {
+        val throttle = (1 - cos(2 * PI * seconds / CYCLE_SECONDS)) / 2 // 0..1..0
+        fun one(pid: String, value: Double) = "41 $pid %02X\r\n>".format(value.roundToInt().coerceIn(0, 0xFF))
+        fun two(pid: String, value: Double): String {
+            val raw = value.roundToInt().coerceIn(0, 0xFFFF)
+            return "41 $pid %02X %02X\r\n>".format(raw shr 8, raw and 0xFF)
+        }
+        return when (cmd) {
+            "010C" -> two("0C", (750 + throttle * 5_000) * 4)
+            "010D" -> one("0D", throttle * 140)
+            "010B" -> one("0B", 35 + throttle * 165)
+            "0104" -> one("04", (15 + throttle * 80) * 255 / 100)
+            "0123" -> two("23", (50 + throttle * 300) * 10) // bar * 10 = kPa / 10
+            "0105" -> one("05", minOf(90.0, 45 + seconds * 0.5) + 40)
+            "0133" -> one("33", 101.0)
+            "0142" -> two("42", 14_100.0)
+            else -> null
+        }
+    }
+
+    private companion object {
+        const val CYCLE_SECONDS = 12.0
     }
 }

@@ -18,10 +18,17 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.bimmerpulse.data.repository.VehicleRepositoryImpl
+import com.bimmerpulse.domain.model.ObdCommand
+import com.bimmerpulse.domain.usecase.ObserveVehicleMetricsUseCase
 import com.bimmerpulse.ui.connection.ConnectionScreen
 import com.bimmerpulse.ui.connection.ConnectionViewModel
+import com.bimmerpulse.ui.dashboard.DashboardScreen
+import com.bimmerpulse.ui.dashboard.DashboardViewModel
 import com.bimmerpulse.ui.probe.ProbeScreen
 import com.bimmerpulse.ui.probe.ProbeViewModel
+
+private enum class Screen { CONNECTION, DASHBOARD, PROBE }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,6 +58,24 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             )
+            val dashboardViewModel: DashboardViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer {
+                        DashboardViewModel(
+                            sessionProvider = { connectionViewModel.currentSession },
+                            observeMetricsFor = { session ->
+                                ObserveVehicleMetricsUseCase(
+                                    VehicleRepositoryImpl(
+                                        session,
+                                        commands = ObdCommand.DASHBOARD,
+                                        everyNthCycleOverrides = ObdCommand.DASHBOARD_EVERY_NTH_CYCLE
+                                    )
+                                )
+                            }
+                        )
+                    }
+                }
+            )
 
             // Android 12+ requires BLUETOOTH_CONNECT at runtime to read bonded devices.
             val permissionLauncher = rememberLauncherForActivityResult(
@@ -68,17 +93,25 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            var showProbe by rememberSaveable { mutableStateOf(false) }
-            if (showProbe) {
-                BackHandler { showProbe = false }
-                ProbeScreen(viewModel = probeViewModel, onBack = { showProbe = false })
-            } else {
-                ConnectionScreen(
+            var screen by rememberSaveable { mutableStateOf(Screen.CONNECTION) }
+            when (screen) {
+                Screen.PROBE -> {
+                    BackHandler { screen = Screen.CONNECTION }
+                    ProbeScreen(viewModel = probeViewModel, onBack = { screen = Screen.CONNECTION })
+                }
+                Screen.DASHBOARD -> {
+                    // Leaving on purpose: free the adapter at once (no grace period) for diagnostics.
+                    val leaveDashboard = {
+                        dashboardViewModel.stop(immediately = true)
+                        screen = Screen.CONNECTION
+                    }
+                    BackHandler(onBack = leaveDashboard)
+                    DashboardScreen(viewModel = dashboardViewModel, onBack = leaveDashboard)
+                }
+                Screen.CONNECTION -> ConnectionScreen(
                     viewModel = connectionViewModel,
-                    onNavigateToDashboard = {
-                        // Step 4 will wire full dashboard navigation
-                    },
-                    onNavigateToProbe = { showProbe = true }
+                    onNavigateToDashboard = { screen = Screen.DASHBOARD },
+                    onNavigateToProbe = { screen = Screen.PROBE }
                 )
             }
         }

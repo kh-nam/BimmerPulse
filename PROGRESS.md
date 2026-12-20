@@ -33,7 +33,7 @@
 | **[1단계]** | **프로젝트 스캐폴딩 및 블루투스 (Mock/Real) 통신 모듈 & 연결 화면 구축** | **✅ 완료 (Completed)** | - Mock/Real 블루투스 파이프라인 구축<br>- Compose 연결 화면 및 테스트 콘솔<br>- 단위 테스트 통과 |
 | **[2단계]** | **OBD 프로토콜 파서(Hex -> 수치) 및 Read-Only 화이트리스트 필터** | **✅ 완료 (Completed)** | - `ObdProtocolParser`: Mode 01 (RPM/속도/냉각수/배터리 전압), Mode 22 raw 바이트 + 부정응답(7F)<br>- `ObdResponseFramer`: `>` 프롬프트 기준 응답 조립<br>- `CommandWhitelistFilter` + `ReadOnlyBluetoothDataSource` 데코레이터 (01/22/AT만 허용, ATPP 및 제어문자 삽입 차단)<br>- 단위 테스트 59건 통과<br>- **미확정**: BMW Mode 22 DID(엔진/변속기 오일, 부스트, TPMS 등)와 환산식은 실차 검증 후 추가 |
 | **[3단계]** | **센서 데이터 폴링(Polling) 루프 및 UseCase/Repository 도메인 로직** | **✅ 완료 (Completed)** | - `VehicleRepositoryImpl`: cold Flow 폴링(collect 동안만 동작), 어댑터 초기화(ATZ/ATE0/ATL0/ATH0/ATSP0), 센서 순차 조회<br>- N-2: 끊김 시 최대 3회 재연결, 3사이클 연속 무응답이면 시동 꺼짐으로 보고 중단 (`StopReason`)<br>- `ObserveVehicleMetricsUseCase`, `ConnectObdUseCase`, `SensorMetrics`, `ObdCommand`<br>- 단위 테스트 72건 통과 (가상 시간 기반)<br>- **Step 4 과제**: 폴링 중 테스트 콘솔 명령이 응답을 가로채지 않도록 분리, ViewModel 연동 |
-| **[4단계]** | **Jetpack Compose 실시간 계기판(대시보드) UI 및 차량 실기기 검증** | ⏳ 대기 (Next) | - 게이지 UI 및 경고 시스템 |
+| **[4단계]** | **Jetpack Compose 실시간 계기판(대시보드) UI 및 차량 실기기 검증** | 🚧 진행 중 (코드 완료, 실차 검증 대기) | - 표준 PID 게이지·경고, 폴링/진단 세션 분리, ViewModel·N-2 배선 (3-8)<br>- 단위 테스트 234건 통과<br>- **남은 일**: 실차(vLinker BM+)에서 대시보드 폴링 확인 |
 
 ---
 
@@ -65,8 +65,8 @@
 | 5 | TX 로그가 호출 스레드에서 파일 기록 | 일부만 개선됨 (`note`는 IO 디스패처) |
 | 7 | UDS 다중 프레임(ISO-TP `0:`/`1:` 줄) 미파싱 | 긴 DID 응답 대비 |
 | 8 | 12V 배터리를 `ATRV`로도 읽기 | 자동 정찰 로그에 `ATRV` 이미 포함 (`ATRV` 14.7 V ≈ `0142` 14.84 V, 3-7) |
-| 9 | 폴링 속도/우선순위 스케줄링 (N-1: 느린 센서 간헐 조회) | 자동 정찰의 응답 속도 샘플로 근거 확보. **일부 완료**: `7E0` 물리 주소 폴링, `ObdCommand.everyNthCycle`(3-7) |
-| 10 | N-2 미연결 | 앱에 아직 배선 안 됨 |
+| 9 | 폴링 속도/우선순위 스케줄링 (N-1: 느린 센서 간헐 조회) | 자동 정찰의 응답 속도 샘플로 근거 확보. **일부 완료**: `7E0` 물리 주소 폴링, `ObdCommand.everyNthCycle`(3-7), 대시보드 전용 주기(3-8) |
+| 10 | ~~N-2 미연결~~ | **완료(3-8)**: 대시보드가 중단 사유(시동 꺼짐/연결 끊김/진단 사용 중)와 재연결 중 상태를 표시 |
 | 11 | 블루투스 꺼짐/권한 거부 UX | |
 | 12 | 매니페스트 권한 정리 (위치 권한) | |
 | 13 | PRD F-2 기기 검색/페어링/BLE | |
@@ -192,6 +192,51 @@
 3. 가속(부하 있는 상태) 로그로 `0162/0163` 토크와 부스트 검증.
 4. (선택) 정품 어댑터로 DID 재정찰.
 
+### 3-8. Step 4 대시보드 (2026-12-20, 코드 완료 / 실차 검증 전)
+**1) 폴링과 진단의 분리**
+- 문제: `ObdSession`은 명령 하나씩만 직렬화했다. recon·DID 스캔은 명령 사이에 헤더/주소(`ATH1`, `ATSH6F1`, `ATCEA` 등)를 바꾸므로 폴링과 섞이면 폴링 파싱이 깨진다. 또 연결 화면의 테스트 콘솔은 링크의 모든 수신 데이터를 표시해 폴링 응답이 콘솔에 보였다.
+- 조치: `ObdSession.claim/release/withClaim` + `SessionUser`(`DASHBOARD`, `DIAGNOSTICS`). 둘 중 하나만 세션을 점유할 수 있다(중첩 불가).
+  - 폴링(`VehicleRepositoryImpl`)은 실행 내내 `DASHBOARD`를 점유하고, 취소/종료 시 해제. 이미 점유돼 있으면 아무것도 보내지 않고 `StopReason.SESSION_BUSY`로 종료.
+  - Diagnostics(수동 명령·Init·PID 조회·DID 스캔·recon)와 테스트 콘솔은 실행 동안 `DIAGNOSTICS`를 점유. 대시보드가 폴링 중이면 거부하고 "Close the dashboard first" 안내.
+  - 테스트 콘솔은 자기 명령의 응답만 표시(`lastReceivedData`).
+- 참고: 폴링을 끝낸 뒤 어댑터는 `ATSH7E0/ATCRA7E8` 상태로 남는다. recon은 `ATZ`로 시작하므로 영향 없음. 수동 명령 전에는 Diagnostics의 `Init`을 누를 것.
+
+**2) 폴링 대상과 주기** (`ObdCommand.DASHBOARD`, `DASHBOARD_EVERY_NTH_CYCLE`)
+| PID | 주기 |
+| :--- | :--- |
+| RPM `010C`, 속도 `010D`, MAP `010B` | 매 사이클 |
+| 부하 `0104` | 2사이클마다 |
+| 연료 레일 `0123` | 3 |
+| 냉각수 `0105` | 5 |
+| 전압 `0142` | 10 |
+| 기압 `0133` | 30 |
+- 사이클 0에는 전부 조회. 평균 약 4.2개 질의/사이클 → 클론 기준 약 0.75 s(전부 매번이면 약 1.4 s). 토크(`0162/0163`)는 기준 토크 검증 전이라 제외.
+- `VehicleRepositoryImpl(everyNthCycleOverrides = ...)`로 화면별 주기를 지정(기존 `ObdCommand.everyNthCycle`은 기본값).
+
+**3) 화면** (`ui/dashboard`)
+- `DashboardViewModel`: `Starting`(ATZ + 워밍업) → `Live` → 링크가 끊기면 `Reconnecting`(값은 흐리게) → 끝나면 `Stopped(reason)`.
+  - `NO_RESPONSE`: "시동 꺼짐?" 안내 + Retry, `CONNECTION_LOST`: Retry / 연결 화면으로, `SESSION_BUSY`: 진단 종료 후 Retry.
+  - 화면이 보일 때만 폴링(`LifecycleStartEffect`). 회전·잠깐의 앱 전환으로 ATZ부터 다시 하지 않도록 정지는 5초 유예. 뒤로가기로 나가면 즉시 정지해 진단이 바로 쓸 수 있게 함.
+- `DashboardScreen`: 아크 게이지(RPM 0~7000, 6500 레드존 / 속도 / 부스트 -1~+1.5 bar / 냉각수 40~130 °C) + 타일(부하, 연료 레일, 전압), 상태 칩, 경고 카드. Compose 프리뷰 2종.
+- `DashboardAlerts`(도메인, 순수 Kotlin): 표준 PID 기반 경고. **임계값은 잠정**(실차 로그로 재검토).
+| 경고 | 조건 | 수준 |
+| :--- | :--- | :--- |
+| 냉각수 과열 | ≥112 °C / ≥118 °C | WARNING / CRITICAL |
+| 엔진 예열 중 | <60 °C | INFO |
+| 냉간 고회전 | <60 °C 이고 >4000 rpm | WARNING |
+| 배터리 저전압 | <12.0 V / <11.5 V | WARNING / CRITICAL |
+| 배터리 과전압 | >15.5 V | WARNING |
+- PRD F-4의 변속기 오일·엔진 오일 온도 경고는 BMW DID가 필요해 보류(3-7).
+- Mock: 새 PID 고정값(현장 로그 공회전 값) 추가, 앱의 Mock은 12초 가감속 사이클 + 냉각수 예열을 흉내 내는 애니메이션 모드(`animate = true`). 실내에서 게이지·경고 확인 가능.
+- 의존성: `androidx.lifecycle:lifecycle-runtime-compose:2.8.7` 추가.
+
+**4) 실차에서 확인할 것** (새 어댑터 vLinker BM+ 도착 후)
+1. Open Dashboard → `Starting` → `Live` 전환, 값이 표준 PID 로그와 일치하는지.
+2. 로그에서 대시보드 사이클 시간(`010C` 간격). 클론 대비 개선 여부.
+3. 시동 OFF → 약 3사이클 뒤 `Stopped(NO_RESPONSE)` 표시. 어댑터 분리 → `Reconnecting` → `CONNECTION_LOST`.
+4. 대시보드를 연 상태로 Diagnostics 기능이 거부되는지, 닫은 뒤 바로 되는지.
+5. 가속 구간 부스트 값, 경고 임계값의 적절성.
+
 ---
 
 ## 4. 현재 소스코드 구조
@@ -200,11 +245,11 @@ app/src/main/java/com/bimmerpulse/
  ├── BimmerPulseApplication.kt      # 데이터소스·세션·로거 단일 소유
  ├── MainActivity.kt                # 화면 전환(연결 ↔ 진단), 권한 요청
  ├── domain/
- │    ├── model/                    # ConnectionState, BluetoothDeviceModel, SensorReading, SensorMetrics(부스트/토크 파생값), ObdCommand(CORE/EXTENDED)
+ │    ├── model/                    # ConnectionState, BluetoothDeviceModel, SensorReading, SensorMetrics(부스트/토크 파생값), ObdCommand(CORE/EXTENDED/DASHBOARD), DashboardAlert(경고 규칙)
  │    ├── repository/               # BluetoothDataSource, VehicleRepository
  │    └── usecase/                  # ObserveVehicleMetricsUseCase, ConnectObdUseCase
  ├── data/
- │    ├── session/                  # ObdSession, AdapterInit
+ │    ├── session/                  # ObdSession(직렬화·에코 매칭·점유), SessionUser, AdapterInit
  │    ├── datasource/               # Real, Mock, BluetoothTransport, ReadOnly, Logging
  │    ├── filter/                   # CommandWhitelistFilter
  │    ├── parser/                   # ObdProtocolParser, ObdResponseFramer
@@ -212,6 +257,8 @@ app/src/main/java/com/bimmerpulse/
  │    ├── probe/                    # DidScanner
  │    └── logging/                  # ObdSessionLogger, LogArchiver
  └── ui/
+      ├── common/                   # SessionMessages(세션 사용 중 안내)
       ├── connection/               # ConnectionScreen, ConnectionViewModel
+      ├── dashboard/                # DashboardScreen, DashboardViewModel, Gauges(ArcGauge/ValueTile)
       └── probe/                    # ProbeScreen, ProbeViewModel, LogSharing
 ```

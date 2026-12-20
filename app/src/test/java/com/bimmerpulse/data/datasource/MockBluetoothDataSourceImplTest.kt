@@ -1,6 +1,8 @@
 package com.bimmerpulse.data.datasource
 
+import com.bimmerpulse.data.parser.ObdProtocolParser
 import com.bimmerpulse.domain.model.ConnectionState
+import com.bimmerpulse.domain.model.ObdParseResult
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -80,6 +82,33 @@ class MockBluetoothDataSourceImplTest {
     @Test
     fun sendCommand_unknownCommand_returnsNoData() = testScope.runTest {
         assertEquals("NO DATA\r\n>", sendAndAwaitResponse("2E1003"))
+    }
+
+    @Test
+    fun dashboard_pids_return_values_the_parser_understands() = testScope.runTest {
+        val expected = mapOf("0104" to 8.627, "010B" to 93.0, "0133" to 102.0, "0123" to 16_290.0)
+        for ((pid, value) in expected) {
+            val parsed = ObdProtocolParser.parseStandard(pid, sendAndAwaitResponse(pid))
+            assertEquals(pid, value, (parsed as ObdParseResult.Reading).reading.value, 0.01)
+        }
+    }
+
+    @Test
+    fun animated_mode_moves_the_values_over_time_and_stays_parseable() = testScope.runTest {
+        var now = 0L
+        mockDataSource = MockBluetoothDataSourceImpl(testScope, animate = true, clockMs = { now })
+
+        fun rpm(raw: String) = (ObdProtocolParser.parseStandard("010C", raw) as ObdParseResult.Reading).reading.value
+        val idle = rpm(sendAndAwaitResponse("010C"))
+        now = 6_000 // half of the 12 s cycle: full throttle
+        val full = rpm(sendAndAwaitResponse("010C"))
+
+        assertEquals(750.0, idle, 1.0)
+        assertEquals(5_750.0, full, 1.0)
+        val boost = ObdProtocolParser.parseStandard("010B", sendAndAwaitResponse("010B")) as ObdParseResult.Reading
+        assertEquals(200.0, boost.reading.value, 1.0)
+        // Commands outside the dashboard keep their fixed answers.
+        assertEquals("62 10 03 50\r\n>", sendAndAwaitResponse("221003"))
     }
 
     private suspend fun TestScope.sendAndAwaitResponse(command: String): String {

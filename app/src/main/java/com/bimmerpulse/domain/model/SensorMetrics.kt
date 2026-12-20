@@ -52,7 +52,10 @@ enum class StopReason {
     NO_RESPONSE,
 
     /** Bluetooth link was lost and reconnecting failed. */
-    CONNECTION_LOST
+    CONNECTION_LOST,
+
+    /** Another user (diagnostics: recon, DID scan, manual command) holds the adapter; nothing was sent. */
+    SESSION_BUSY
 }
 
 sealed interface VehicleMetricsEvent {

@@ -1,6 +1,7 @@
 package com.bimmerpulse.data.repository
 
 import com.bimmerpulse.data.session.ObdSession
+import com.bimmerpulse.data.session.SessionUser
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
 import com.bimmerpulse.domain.model.ConnectionState
 import com.bimmerpulse.domain.model.ObdCommand
@@ -315,6 +316,54 @@ class VehicleRepositoryImplTest {
 
         assertEquals(3, adapter.connectCalls)
         assertEquals(VehicleMetricsEvent.Stopped(StopReason.CONNECTION_LOST), events.last())
+    }
+
+    @Test
+    fun does_not_poll_while_diagnostics_hold_the_session() = runTest {
+        val adapter = FakeAdapter(backgroundScope)
+        val session = ObdSession(adapter)
+        session.claim(SessionUser.DIAGNOSTICS)
+
+        val events = VehicleRepositoryImpl(session).observeMetrics().toList()
+
+        assertEquals(listOf(VehicleMetricsEvent.Stopped(StopReason.SESSION_BUSY)), events)
+        assertTrue(adapter.sent.isEmpty())
+        assertEquals(SessionUser.DIAGNOSTICS, session.activeUser.value) // not taken over or released
+    }
+
+    @Test
+    fun holds_the_session_while_polling_and_releases_it_when_cancelled_or_stopped() = runTest {
+        val adapter = FakeAdapter(backgroundScope)
+        val session = ObdSession(adapter)
+        val repo = VehicleRepositoryImpl(session, clock = { 1_000L })
+
+        var heldWhilePolling: SessionUser? = null
+        repo.observeMetrics().first { heldWhilePolling = session.activeUser.value; true } // cancels after one event
+        assertEquals(SessionUser.DASHBOARD, heldWhilePolling)
+        assertNull(session.activeUser.value)
+
+        adapter.responder = { cmd -> if (cmd.startsWith("01") && cmd != "0100") null else healthyCar(cmd) }
+        val events = repo.observeMetrics().toList() // ends on its own: the car goes silent
+        assertEquals(VehicleMetricsEvent.Stopped(StopReason.NO_RESPONSE), events.last())
+        assertNull(session.activeUser.value)
+    }
+
+    @Test
+    fun overrides_replace_the_default_every_nth_cycle() = runTest {
+        val adapter = FakeAdapter(backgroundScope)
+        val repo = VehicleRepositoryImpl(
+            ObdSession(adapter),
+            commands = ObdCommand.CORE,
+            everyNthCycleOverrides = mapOf(ObdCommand.COOLANT_TEMP to 3, ObdCommand.BATTERY_VOLTAGE to 0),
+            clock = { 1_000L }
+        )
+
+        // 4 cycles: RPM + speed every cycle (8), coolant in cycles 0 and 3 (2), voltage every cycle (4; 0 -> 1).
+        repo.observeMetrics().take(14).toList()
+
+        assertEquals(4, adapter.sent.count { it == "010C" })
+        assertEquals(2, adapter.sent.count { it == "0105" })
+        assertEquals(4, adapter.sent.count { it == "0142" })
     }
 
     @Test
