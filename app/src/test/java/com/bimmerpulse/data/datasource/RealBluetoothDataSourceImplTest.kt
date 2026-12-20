@@ -211,7 +211,8 @@ class RealBluetoothDataSourceImplTest {
         assertTrue(transport.links.all { it.closed })
         val message = (src.state() as ConnectionState.Error).message
         assertTrue(message, message.startsWith("Connection failed: refused [3 attempt(s): IOException after "))
-        assertTrue(message, message.endsWith("; bond=BONDED]"))
+        assertTrue(message, message.contains("; bond=BONDED]"))
+        assertTrue(message, message.endsWith("may be in use by another app (e.g. Torque). Close it, then reconnect."))
     }
 
     @Test
@@ -246,6 +247,7 @@ class RealBluetoothDataSourceImplTest {
         assertEquals(1, transport.created)
         val message = (src.state() as ConnectionState.Error).message
         assertTrue(message, message.contains("1 attempt(s): SecurityException"))
+        assertFalse(message, message.contains("another app"))
     }
 
     @Test
