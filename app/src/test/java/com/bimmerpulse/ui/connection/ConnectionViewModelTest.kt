@@ -381,11 +381,22 @@ class ConnectionViewModelTest {
     }
 
     @Test
-    fun req2_freshInstall_isMockMode() {
+    fun req2_freshInstall_isRealMode() {
         val vm = newViewModel(settings = FakeSettingsRepository(ConnectionSettings()))
 
-        assertTrue(vm.isMockMode.value)
-        assertEquals(mock.devices, vm.pairedDevices.value)
+        assertFalse(vm.isMockMode.value)
+        assertEquals(real.devices, vm.pairedDevices.value)
+    }
+
+    @Test
+    fun req2_mockMode_isRestoredOnTheNextStart() {
+        val settings = FakeSettingsRepository(ConnectionSettings())
+        newViewModel(settings = settings).toggleMockMode(true)
+
+        val restarted = newViewModel(settings = settings)
+
+        assertTrue(restarted.isMockMode.value)
+        assertEquals(mock.devices, restarted.pairedDevices.value)
     }
 
     // --- Requirement 3: when auto connect is tried ---
@@ -429,7 +440,7 @@ class ConnectionViewModelTest {
     @Test
     fun req3_switchingToRealMode_connects() {
         real.devices = listOf(saved, other)
-        val vm = newViewModel(settings = FakeSettingsRepository(ConnectionSettings(lastAdapter = saved)))
+        val vm = newViewModel(settings = FakeSettingsRepository(ConnectionSettings(isMockMode = true, lastAdapter = saved)))
         vm.onForeground()
         assertEquals(0, real.connectCalls)
 
@@ -470,7 +481,7 @@ class ConnectionViewModelTest {
 
     @Test
     fun req4_mockMode_doesNotTry() {
-        val vm = newViewModel(settings = FakeSettingsRepository(ConnectionSettings(lastAdapter = saved)))
+        val vm = newViewModel(settings = FakeSettingsRepository(ConnectionSettings(isMockMode = true, lastAdapter = saved)))
 
         vm.onForeground()
         vm.onPermissionGranted()
@@ -770,7 +781,7 @@ class ConnectionViewModelTest {
     @Test
     fun req9_disconnectInMockMode_doesNotBlockTheRealAdapter() {
         real.devices = listOf(saved, other)
-        val vm = newViewModel(settings = FakeSettingsRepository(ConnectionSettings(lastAdapter = saved)))
+        val vm = newViewModel(settings = FakeSettingsRepository(ConnectionSettings(isMockMode = true, lastAdapter = saved)))
         vm.onForeground()
         vm.connectDevice(mock.devices.first())
         vm.disconnect()
@@ -839,7 +850,7 @@ class ConnectionViewModelTest {
     }
 
     private class FakeSettingsRepository(
-        initial: ConnectionSettings = ConnectionSettings(),
+        initial: ConnectionSettings = ConnectionSettings(isMockMode = true),
         loaded: Boolean = true
     ) : ConnectionSettingsRepository {
         /** What is "on disk". */

@@ -30,7 +30,7 @@ class DataStoreConnectionSettingsRepositoryTest {
     fun nothing_saved_gives_the_defaults() = runTest {
         val settings = repository(backgroundScope).settings.first()
 
-        assertEquals(ConnectionSettings(isMockMode = true, autoConnect = true, lastAdapter = null), settings)
+        assertEquals(ConnectionSettings(isMockMode = false, autoConnect = true, lastAdapter = null), settings)
     }
 
     @Test
@@ -72,14 +72,14 @@ class DataStoreConnectionSettingsRepositoryTest {
         val firstRun = Job()
         repository(CoroutineScope(Dispatchers.IO + firstRun), file).apply {
             setLastAdapter(adapter)
-            setMockMode(false)
+            setMockMode(true)
             setAutoConnect(false)
         }
         firstRun.cancelAndJoin() // releases the file, as the end of the process would
 
         val settings = repository(backgroundScope, file).settings.first()
 
-        assertEquals(ConnectionSettings(isMockMode = false, autoConnect = false, lastAdapter = adapter), settings)
+        assertEquals(ConnectionSettings(isMockMode = true, autoConnect = false, lastAdapter = adapter), settings)
     }
 
     @Test

@@ -7,6 +7,7 @@ import com.bimmerpulse.data.session.ObdSession
 import com.bimmerpulse.data.session.SessionUser
 import com.bimmerpulse.ui.common.sessionBusyMessage
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
+import com.bimmerpulse.domain.model.ConnectionSettings
 import com.bimmerpulse.domain.model.ConnectionState
 import com.bimmerpulse.domain.repository.BluetoothDataSource
 import com.bimmerpulse.domain.repository.ConnectionSettingsRepository
@@ -32,7 +33,7 @@ class ConnectionViewModel(
     private val testCommandTimeoutMs: Long = 3_000
 ) : ViewModel() {
 
-    private val _isMockMode = MutableStateFlow(true) // Default to Mock mode for easy indoor testing
+    private val _isMockMode = MutableStateFlow(ConnectionSettings().isMockMode) // until the saved one is read
     val isMockMode: StateFlow<Boolean> = _isMockMode.asStateFlow()
 
     /** The session every command must go through (shared with diagnostics and polling). */

@@ -48,7 +48,7 @@
 - 로그 위치: `/sdcard/Android/data/com.bimmerpulse/files/logs/bimmerpulse-YYYYMMDD-HHMMSS.log` (`adb pull` 가능)
 - 사용 어댑터: Wrx-mini2.1 (ELM327 V2.1 Bluetooth 클론 추정) — BMW 확장 주소 명령(`ATCEA` 등) 지원 여부는 첫 로그로 확인
 
-**현장 절차**: 주차 + 시동 ON → 앱에서 ⋮ → Settings → Mock 스위치 OFF → 대시보드에서 어댑터 연결 → ⋮ → Settings → Diagnostics & Log → (선택: Car state 메모 입력) `Start auto recon` (1~3분) → `Share all logs (.zip)`. 필요하면 Marker 기록 / DID 스캔을 추가로 수행.
+**현장 절차**: 주차 + 시동 ON → 앱에서 대시보드의 어댑터 연결(Mock은 기본 꺼짐) → ⋮ → Settings → Diagnostics & Log → (선택: Car state 메모 입력) `Start auto recon` (1~3분) → `Share all logs (.zip)`. 필요하면 Marker 기록 / DID 스캔을 추가로 수행.
 
 ### 3-2. 실차 테스트 전 개선 (리뷰 1단계)
 | # | 문제 | 조치 |
@@ -307,7 +307,7 @@
 ---
 
 ### 3-13. 저장된 어댑터 자동 연결 (2026-12-21)
-- **저장** (`data/settings/DataStoreConnectionSettingsRepository`, 레이아웃과 같은 `settings` 파일): Mock/실차 모드, Auto connect on/off(기본 켜짐), 마지막으로 연결에 성공한 실차 어댑터.
+- **저장** (`data/settings/DataStoreConnectionSettingsRepository`, 레이아웃과 같은 `settings` 파일): Mock/실차 모드(기본 실차), Auto connect on/off(기본 켜짐), 마지막으로 연결에 성공한 실차 어댑터.
 - **시도 시점** (`ConnectionViewModel`): 앱 실행, 백그라운드 복귀, 블루투스 권한 허용 직후, 실차 모드 전환. 화면 회전은 제외. 실차 모드 + 켜짐 + 저장 기기 + 권한이 있고, 연결/연결 중/대시보드 재연결 중이 아닐 때 `connect()` 한 번(내부 3회). 실패해도 반복하지 않음.
 - **사용자 조작**: 시도 중 Disconnect로 취소, 다른 어댑터 선택 가능. 실차에서 Disconnect하면 직접 연결에 성공하거나 프로세스가 새로 시작될 때까지 자동 연결 안 함(`UserDisconnectFlag`, Application 소유).
 - **Settings**: \"Auto connect\" 스위치와 저장된 어댑터 이름.
