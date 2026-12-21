@@ -306,6 +306,15 @@
 
 ---
 
+### 3-13. 저장된 어댑터 자동 연결 (2026-12-21)
+- **저장** (`data/settings/DataStoreConnectionSettingsRepository`, 레이아웃과 같은 `settings` 파일): Mock/실차 모드, Auto connect on/off(기본 켜짐), 마지막으로 연결에 성공한 실차 어댑터.
+- **시도 시점** (`ConnectionViewModel`): 앱 실행, 백그라운드 복귀, 블루투스 권한 허용 직후, 실차 모드 전환. 화면 회전은 제외. 실차 모드 + 켜짐 + 저장 기기 + 권한이 있고, 연결/연결 중/대시보드 재연결 중이 아닐 때 `connect()` 한 번(내부 3회). 실패해도 반복하지 않음.
+- **사용자 조작**: 시도 중 Disconnect로 취소, 다른 어댑터 선택 가능. 실차에서 Disconnect하면 직접 연결에 성공하거나 프로세스가 새로 시작될 때까지 자동 연결 안 함(`UserDisconnectFlag`, Application 소유).
+- **Settings**: \"Auto connect\" 스위치와 저장된 어댑터 이름.
+- 테스트: 요구사항만 받은 별도 에이전트가 48건 추가, 단위 테스트 340건 통과. 에뮬레이터에서 존재하지 않는 주소로 실행·복귀·회전·취소·재시작 확인. **실제 어댑터 연결 성공 → 저장 → 자동 연결은 미확인.**
+
+---
+
 ## 4. 현재 소스코드 구조
 ```
 app/src/main/java/com/bimmerpulse/
@@ -322,11 +331,11 @@ app/src/main/java/com/bimmerpulse/
  │    ├── parser/                   # ObdProtocolParser, ObdResponseFramer
  │    ├── repository/               # VehicleRepositoryImpl
  │    ├── probe/                    # DidScanner
- │    ├── settings/                 # DataStoreDashboardLayoutRepository
+ │    ├── settings/                 # DataStoreDashboardLayoutRepository, DataStoreConnectionSettingsRepository
  │    └── logging/                  # ObdSessionLogger, LogArchiver
  └── ui/
       ├── common/                   # SessionMessages(세션 사용 중 안내)
-      ├── connection/               # AdapterSheet, ConnectionViewModel
+      ├── connection/               # AdapterSheet, ConnectionViewModel, UserDisconnectFlag
       ├── settings/                 # SettingsScreen
       ├── dashboard/                # DashboardScreen, DashboardViewModel, Gauges(ArcGauge/ValueTile), GaugeSpecs, DashboardEditorScreen/ViewModel
       └── probe/                    # ProbeScreen, ProbeViewModel, LogSharing

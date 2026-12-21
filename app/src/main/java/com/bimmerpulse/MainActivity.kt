@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -47,7 +48,10 @@ class MainActivity : ComponentActivity() {
                         ConnectionViewModel(
                             realSession = app.realSession,
                             mockSession = app.mockSession,
-                            cleanupScope = app.appScope
+                            cleanupScope = app.appScope,
+                            settingsRepository = app.connectionSettingsRepository,
+                            hasBluetoothPermission = { app.hasBluetoothPermission() },
+                            userDisconnect = app.userDisconnectFlag
                         )
                     }
                 }
@@ -91,7 +95,7 @@ class MainActivity : ComponentActivity() {
             val permissionLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestPermission()
             ) { granted ->
-                if (granted) connectionViewModel.refreshDevices()
+                if (granted) connectionViewModel.onPermissionGranted()
             }
             LaunchedEffect(Unit) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -101,6 +105,12 @@ class MainActivity : ComponentActivity() {
                 ) {
                     permissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
                 }
+            }
+
+            // Auto connect is tried whenever the app comes to the front (not after a mere rotation).
+            LifecycleStartEffect(connectionViewModel) {
+                connectionViewModel.onForeground()
+                onStopOrDispose { connectionViewModel.onBackground(isChangingConfigurations) }
             }
 
             var screen by rememberSaveable { mutableStateOf(Screen.DASHBOARD) }

@@ -56,6 +56,8 @@ fun SettingsScreen(viewModel: ConnectionViewModel, onBack: () -> Unit, onOpenDia
     val isMockMode by viewModel.isMockMode.collectAsState()
     val connectionState by viewModel.connectionState.collectAsState()
     val lastReceivedData by viewModel.lastReceivedData.collectAsState()
+    val autoConnect by viewModel.autoConnectEnabled.collectAsState()
+    val lastAdapter by viewModel.lastAdapter.collectAsState()
     val context = LocalContext.current
     val version = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
@@ -97,14 +99,26 @@ fun SettingsScreen(viewModel: ConnectionViewModel, onBack: () -> Unit, onOpenDia
                             color = Color.Gray
                         )
                     }
-                    Switch(
-                        checked = isMockMode,
-                        onCheckedChange = { viewModel.toggleMockMode(it) },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = BmwBlue,
-                            checkedTrackColor = BmwBlue.copy(alpha = 0.3f)
+                    SettingsSwitch(checked = isMockMode, onCheckedChange = viewModel::toggleMockMode)
+                }
+            }
+
+            SettingsCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Auto connect", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
+                        Text(
+                            text = lastAdapter?.let { "Last adapter: ${it.name}" }
+                                ?: "Connects to the last adapter you used",
+                            fontSize = 12.sp,
+                            color = Color.Gray
                         )
-                    )
+                    }
+                    SettingsSwitch(checked = autoConnect, onCheckedChange = viewModel::setAutoConnect)
                 }
             }
 
@@ -143,6 +157,18 @@ fun SettingsScreen(viewModel: ConnectionViewModel, onBack: () -> Unit, onOpenDia
             Text("BimmerPulse $version", fontSize = 12.sp, color = Color.Gray)
         }
     }
+}
+
+@Composable
+private fun SettingsSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = BmwBlue,
+            checkedTrackColor = BmwBlue.copy(alpha = 0.3f)
+        )
+    )
 }
 
 @Composable

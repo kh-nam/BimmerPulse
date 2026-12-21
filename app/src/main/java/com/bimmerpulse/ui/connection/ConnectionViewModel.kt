@@ -9,11 +9,13 @@ import com.bimmerpulse.ui.common.sessionBusyMessage
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
 import com.bimmerpulse.domain.model.ConnectionState
 import com.bimmerpulse.domain.repository.BluetoothDataSource
+import com.bimmerpulse.domain.repository.ConnectionSettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -24,6 +26,9 @@ class ConnectionViewModel(
     private val realSession: ObdSession,
     private val mockSession: ObdSession,
     private val cleanupScope: CoroutineScope,
+    private val settingsRepository: ConnectionSettingsRepository,
+    private val hasBluetoothPermission: () -> Boolean = { true },
+    private val userDisconnect: UserDisconnectFlag = UserDisconnectFlag(),
     private val testCommandTimeoutMs: Long = 3_000
 ) : ViewModel() {
 
@@ -62,24 +67,120 @@ class ConnectionViewModel(
      */
     val lastReceivedData: StateFlow<String> = _lastReceivedData.asStateFlow()
 
+    private val _autoConnectEnabled = MutableStateFlow(true)
+    val autoConnectEnabled: StateFlow<Boolean> = _autoConnectEnabled.asStateFlow()
+
+    private val _lastAdapter = MutableStateFlow<BluetoothDeviceModel?>(null)
+    /** The last real adapter that was connected successfully; auto connect goes to it. */
+    val lastAdapter: StateFlow<BluetoothDeviceModel?> = _lastAdapter.asStateFlow()
+
     private var stateJob: Job? = null
+
+    /** The connection attempt in progress (by hand or automatic), and its target. */
+    private var connectJob: Job? = null
+    private var connectingTo: BluetoothDeviceModel? = null
+
+    private var settingsLoaded = false
+    /** Auto connect was asked for before the saved settings arrived. */
+    private var autoConnectPending = false
+    /** The activity is being recreated: its coming back is not a new reason to connect. */
+    private var recreating = false
 
     init {
         observeCurrentDataSource()
         refreshDevices()
+        viewModelScope.launch { restoreSettings() }
     }
 
     fun toggleMockMode(isMock: Boolean) {
         if (_isMockMode.value == isMock) return
         viewModelScope.launch {
+            connectJob?.cancel()
             // Stop listening to the old source first so stale states can't overwrite the new one.
             stateJob?.cancel()
             currentDataSource.disconnect()
-            _isMockMode.value = isMock
-            _connectionState.value = ConnectionState.Disconnected
-            _lastReceivedData.value = ""
-            observeCurrentDataSource()
-            refreshDevices()
+            switchSource(isMock)
+            launch { settingsRepository.setMockMode(isMock) }
+            if (!isMock) requestAutoConnect()
+        }
+    }
+
+    fun setAutoConnect(enabled: Boolean) {
+        _autoConnectEnabled.value = enabled
+        viewModelScope.launch { settingsRepository.setAutoConnect(enabled) }
+    }
+
+    /** The app became visible: at launch, on return from the background, or after a configuration change. */
+    fun onForeground() {
+        if (recreating) {
+            recreating = false
+            return
+        }
+        requestAutoConnect()
+    }
+
+    /** The app is no longer visible; [isConfigurationChange] when it is about to be recreated (e.g. rotation). */
+    fun onBackground(isConfigurationChange: Boolean) {
+        recreating = isConfigurationChange
+        if (!isConfigurationChange) autoConnectPending = false
+    }
+
+    /** The Bluetooth permission was just granted. */
+    fun onPermissionGranted() {
+        refreshDevices()
+        requestAutoConnect()
+    }
+
+    private suspend fun restoreSettings() {
+        val saved = settingsRepository.settings.first()
+        _autoConnectEnabled.value = saved.autoConnect
+        _lastAdapter.value = saved.lastAdapter
+        if (saved.isMockMode != _isMockMode.value) {
+            stateJob?.cancel()
+            switchSource(saved.isMockMode)
+        }
+        settingsLoaded = true
+        if (autoConnectPending) {
+            autoConnectPending = false
+            tryAutoConnect()
+        }
+    }
+
+    private fun switchSource(isMock: Boolean) {
+        _isMockMode.value = isMock
+        _connectionState.value = ConnectionState.Disconnected
+        _lastReceivedData.value = ""
+        observeCurrentDataSource()
+        refreshDevices()
+    }
+
+    private fun requestAutoConnect() {
+        if (settingsLoaded) tryAutoConnect() else autoConnectPending = true
+    }
+
+    /** One attempt to reach the last used adapter, if nothing speaks against it. */
+    private fun tryAutoConnect() {
+        if (_isMockMode.value || !_autoConnectEnabled.value || userDisconnect.isSet) return
+        if (!hasBluetoothPermission() || connectJob?.isActive == true) return
+        // The dashboard holds the session while it reconnects a lost link by itself.
+        if (realSession.activeUser.value == SessionUser.DASHBOARD) return
+        connect(_lastAdapter.value ?: return, automatic = true)
+    }
+
+    private fun connect(device: BluetoothDeviceModel, automatic: Boolean) {
+        val isMock = _isMockMode.value
+        val source = currentDataSource
+        connectingTo = device
+        connectJob = viewModelScope.launch {
+            if (automatic) {
+                val link = source.connectionState.first()
+                if (link is ConnectionState.Connected || link is ConnectionState.Connecting) return@launch
+            }
+            if (source.connect(device) && !isMock) {
+                _lastAdapter.value = device
+                if (!automatic) userDisconnect.isSet = false
+                viewModelScope.launch { settingsRepository.setLastAdapter(device) }
+            }
         }
     }
 
@@ -99,14 +200,22 @@ class ConnectionViewModel(
         _hiddenDeviceCount.value = allDevices.size - visible.size
     }
 
+    /** The user picked [device]. It replaces an attempt on another adapter; a repeated tap is ignored. */
     fun connectDevice(device: BluetoothDeviceModel) {
-        if (_connectionState.value is ConnectionState.Connecting) return // ignore double taps
-        viewModelScope.launch {
-            currentDataSource.connect(device)
+        if (connectJob?.isActive == true) {
+            if (connectingTo?.address == device.address) return
+        } else if ((_connectionState.value as? ConnectionState.Connecting)?.deviceName == device.name) {
+            return // someone else (the dashboard's reconnect) is already connecting it
         }
+        connectJob?.cancel()
+        connect(device, automatic = false)
     }
 
+    /** The user pressed Disconnect (also cancels an attempt). On a real adapter this blocks auto connect. */
     fun disconnect() {
+        if (!_isMockMode.value) userDisconnect.isSet = true
+        autoConnectPending = false
+        connectJob?.cancel()
         viewModelScope.launch {
             currentDataSource.disconnect()
         }

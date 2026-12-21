@@ -8,8 +8,11 @@ import com.bimmerpulse.data.datasource.ReadOnlyBluetoothDataSource
 import com.bimmerpulse.data.session.ObdSession
 import com.bimmerpulse.data.session.SessionUser
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
+import com.bimmerpulse.domain.model.ConnectionSettings
 import com.bimmerpulse.domain.model.ConnectionState
 import com.bimmerpulse.domain.repository.BluetoothDataSource
+import com.bimmerpulse.domain.repository.ConnectionSettingsRepository
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -19,6 +22,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -38,6 +42,9 @@ class ConnectionViewModelTest {
     private lateinit var viewModel: ConnectionViewModel
     private val dispatcher = UnconfinedTestDispatcher()
 
+    private val saved = BluetoothDeviceModel("OBDII", "00:00:00:00:00:0A")
+    private val other = BluetoothDeviceModel("Vgate iCar Pro", "00:00:00:00:00:0B")
+
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
@@ -53,12 +60,58 @@ class ConnectionViewModelTest {
 
     private fun newViewModel(
         realSource: BluetoothDataSource = real,
-        mockSource: BluetoothDataSource = mock
+        mockSource: BluetoothDataSource = mock,
+        settings: ConnectionSettingsRepository = FakeSettingsRepository(),
+        hasPermission: () -> Boolean = { true },
+        userDisconnect: UserDisconnectFlag = UserDisconnectFlag()
     ) = ConnectionViewModel(
         realSession = ObdSession(realSource),
         mockSession = ObdSession(mockSource),
-        cleanupScope = CoroutineScope(dispatcher)
+        cleanupScope = CoroutineScope(dispatcher),
+        settingsRepository = settings,
+        hasBluetoothPermission = hasPermission,
+        userDisconnect = userDisconnect
     )
+
+    /** Real mode with [saved] remembered and auto connect on, unless [settings] says otherwise. */
+    private fun realModeViewModel(
+        settings: FakeSettingsRepository = realModeSettings(),
+        hasPermission: () -> Boolean = { true },
+        userDisconnect: UserDisconnectFlag = UserDisconnectFlag()
+    ): ConnectionViewModel {
+        real.devices = listOf(saved, other)
+        return newViewModel(settings = settings, hasPermission = hasPermission, userDisconnect = userDisconnect)
+    }
+
+    private fun realModeSettings(
+        autoConnect: Boolean = true,
+        lastAdapter: BluetoothDeviceModel? = saved,
+        loaded: Boolean = true
+    ) = FakeSettingsRepository(
+        ConnectionSettings(isMockMode = false, autoConnect = autoConnect, lastAdapter = lastAdapter),
+        loaded
+    )
+
+    private fun ConnectionViewModel.leaveAndReturn() {
+        onBackground(isConfigurationChange = false)
+        onForeground()
+    }
+
+    private fun ConnectionViewModel.rotate() {
+        onBackground(isConfigurationChange = true)
+        onForeground()
+    }
+
+    private fun assertConnectedTo(device: BluetoothDeviceModel, vm: ConnectionViewModel) {
+        val state = vm.connectionState.value
+        assertTrue("expected Connected, was $state", state is ConnectionState.Connected)
+        assertEquals(device.address, (state as ConnectionState.Connected).address)
+    }
+
+    private fun assertState(expected: Class<out ConnectionState>, vm: ConnectionViewModel) {
+        val state = vm.connectionState.value
+        assertTrue("expected ${expected.simpleName}, was $state", expected.isInstance(state))
+    }
 
     @Test
     fun clearingTheViewModel_releasesBothAdapters() {
@@ -241,6 +294,578 @@ class ConnectionViewModelTest {
         assertEquals("Connection failed", (state as ConnectionState.Error).message)
     }
 
+    // --- Requirement 1: which adapter is saved ---
+
+    @Test
+    fun req1_successfulRealConnection_savesTheAdapter() {
+        val settings = realModeSettings(lastAdapter = null)
+        val vm = realModeViewModel(settings)
+
+        vm.connectDevice(saved)
+
+        assertEquals(saved, settings.stored.lastAdapter)
+        assertEquals(saved, vm.lastAdapter.value)
+    }
+
+    @Test
+    fun req1_successWithAnotherAdapter_replacesTheSavedOne() {
+        val settings = realModeSettings()
+        val vm = realModeViewModel(settings)
+        real.holdConnect = true
+
+        vm.connectDevice(other)
+        assertEquals("not saved before the attempt succeeds", saved, settings.stored.lastAdapter)
+        real.finishConnect(success = true)
+
+        assertEquals(other, settings.stored.lastAdapter)
+        assertEquals(other, vm.lastAdapter.value)
+    }
+
+    @Test
+    fun req1_failedAttempt_isNotSaved() {
+        val settings = realModeSettings()
+        val vm = realModeViewModel(settings)
+        real.connectFails = true
+
+        vm.connectDevice(other)
+
+        assertEquals(saved, settings.stored.lastAdapter)
+    }
+
+    @Test
+    fun req1_cancelledAttempt_isNotSaved() {
+        val settings = realModeSettings()
+        val vm = realModeViewModel(settings)
+        real.holdConnect = true
+
+        vm.connectDevice(other)
+        vm.disconnect()
+
+        assertEquals(saved, settings.stored.lastAdapter)
+    }
+
+    @Test
+    fun req1_mockDevice_isNotSaved() {
+        val settings = FakeSettingsRepository()
+        val vm = newViewModel(settings = settings)
+
+        vm.connectDevice(mock.devices.first())
+
+        assertNull(settings.stored.lastAdapter)
+        assertNull(vm.lastAdapter.value)
+    }
+
+    // --- Requirement 2: mock/real mode is remembered ---
+
+    @Test
+    fun req2_chosenMode_isSaved() {
+        val settings = FakeSettingsRepository()
+        val vm = newViewModel(settings = settings)
+
+        vm.toggleMockMode(false)
+        assertFalse(settings.stored.isMockMode)
+
+        vm.toggleMockMode(true)
+        assertTrue(settings.stored.isMockMode)
+    }
+
+    @Test
+    fun req2_realMode_isRestoredOnTheNextStart() {
+        val settings = FakeSettingsRepository()
+        newViewModel(settings = settings).toggleMockMode(false)
+
+        val restarted = newViewModel(settings = settings)
+
+        assertFalse(restarted.isMockMode.value)
+        assertEquals(real.devices, restarted.pairedDevices.value)
+    }
+
+    @Test
+    fun req2_freshInstall_isMockMode() {
+        val vm = newViewModel(settings = FakeSettingsRepository(ConnectionSettings()))
+
+        assertTrue(vm.isMockMode.value)
+        assertEquals(mock.devices, vm.pairedDevices.value)
+    }
+
+    // --- Requirement 3: when auto connect is tried ---
+
+    @Test
+    fun req3_launch_connectsToTheSavedAdapter() {
+        val vm = realModeViewModel()
+
+        vm.onForeground()
+
+        assertEquals(listOf(saved), real.attempts)
+        assertEquals(0, mock.connectCalls)
+        assertConnectedTo(saved, vm)
+    }
+
+    @Test
+    fun req3_returnFromBackground_triesAgain() {
+        val vm = realModeViewModel()
+        vm.onForeground()
+        real.state.value = ConnectionState.Error("Link lost")
+
+        vm.leaveAndReturn()
+
+        assertEquals(listOf(saved, saved), real.attempts)
+        assertConnectedTo(saved, vm)
+    }
+
+    @Test
+    fun req3_permissionJustGranted_connects() {
+        var granted = false
+        val vm = realModeViewModel(hasPermission = { granted })
+        vm.onForeground()
+        assertEquals(0, real.connectCalls)
+
+        granted = true
+        vm.onPermissionGranted()
+
+        assertEquals(listOf(saved), real.attempts)
+    }
+
+    @Test
+    fun req3_switchingToRealMode_connects() {
+        real.devices = listOf(saved, other)
+        val vm = newViewModel(settings = FakeSettingsRepository(ConnectionSettings(lastAdapter = saved)))
+        vm.onForeground()
+        assertEquals(0, real.connectCalls)
+
+        vm.toggleMockMode(false)
+
+        assertEquals(listOf(saved), real.attempts)
+        assertConnectedTo(saved, vm)
+    }
+
+    // --- Requirement 4: conditions ---
+
+    @Test
+    fun req4_autoConnectDisabled_doesNotTry_untilEnabledAgain() {
+        val vm = realModeViewModel(realModeSettings(autoConnect = false))
+
+        vm.onForeground()
+        vm.onPermissionGranted()
+        vm.leaveAndReturn()
+        assertEquals(0, real.connectCalls)
+
+        vm.setAutoConnect(true)
+        vm.leaveAndReturn()
+        assertEquals(listOf(saved), real.attempts)
+    }
+
+    @Test
+    fun req4_autoConnectTurnedOff_isRespectedOnTheNextReturn() {
+        val vm = realModeViewModel()
+        real.connectFails = true
+        vm.onForeground()
+        assertEquals(1, real.connectCalls)
+
+        vm.setAutoConnect(false)
+        vm.leaveAndReturn()
+
+        assertEquals(1, real.connectCalls)
+    }
+
+    @Test
+    fun req4_mockMode_doesNotTry() {
+        val vm = newViewModel(settings = FakeSettingsRepository(ConnectionSettings(lastAdapter = saved)))
+
+        vm.onForeground()
+        vm.onPermissionGranted()
+        vm.leaveAndReturn()
+
+        assertEquals(0, real.connectCalls)
+        assertEquals(0, mock.connectCalls)
+    }
+
+    @Test
+    fun req4_noSavedAdapter_doesNotTry() {
+        val vm = realModeViewModel(realModeSettings(lastAdapter = null))
+
+        vm.onForeground()
+        vm.onPermissionGranted()
+        vm.leaveAndReturn()
+
+        assertEquals(0, real.connectCalls)
+    }
+
+    @Test
+    fun req4_noBluetoothPermission_doesNotTry() {
+        val vm = realModeViewModel(hasPermission = { false })
+
+        vm.onForeground()
+        vm.leaveAndReturn()
+
+        assertEquals(0, real.connectCalls)
+    }
+
+    // --- Requirement 5: not while busy ---
+
+    @Test
+    fun req5_alreadyConnected_doesNotTry() {
+        val vm = realModeViewModel()
+        real.state.value = ConnectionState.Connected(saved.name, saved.address)
+
+        vm.onForeground()
+        vm.onPermissionGranted()
+        vm.leaveAndReturn()
+
+        assertEquals(0, real.connectCalls)
+    }
+
+    @Test
+    fun req5_alreadyConnecting_doesNotStartASecondAttempt() {
+        val vm = realModeViewModel()
+        real.holdConnect = true
+        vm.onForeground()
+
+        vm.onPermissionGranted()
+        vm.leaveAndReturn()
+
+        assertEquals(1, real.connectCalls)
+        assertState(ConnectionState.Connecting::class.java, vm)
+    }
+
+    @Test
+    fun req5_dashboardHoldsTheSession_doesNotTry() {
+        val vm = realModeViewModel()
+        real.state.value = ConnectionState.Error("Link lost") // e.g. polling is reconnecting
+        assertTrue(vm.currentSession.claim(SessionUser.DASHBOARD))
+
+        vm.onForeground()
+        vm.onPermissionGranted()
+        vm.leaveAndReturn()
+        assertEquals(0, real.connectCalls)
+
+        vm.currentSession.release(SessionUser.DASHBOARD)
+        vm.leaveAndReturn()
+        assertEquals(listOf(saved), real.attempts)
+    }
+
+    // --- Requirement 6: rotation ---
+
+    @Test
+    fun req6_configurationChange_doesNotCauseANewAttempt() {
+        val vm = realModeViewModel()
+        real.connectFails = true
+        vm.onForeground()
+
+        vm.rotate()
+        vm.rotate()
+        assertEquals(1, real.connectCalls)
+
+        vm.leaveAndReturn() // a real trip to the background still counts afterwards
+        assertEquals(2, real.connectCalls)
+    }
+
+    // --- Requirement 7: a single attempt ---
+
+    @Test
+    fun req7_failedAttempt_showsTheErrorAndIsNotRepeated() {
+        val vm = realModeViewModel()
+        real.connectFails = true
+
+        vm.onForeground()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(1, real.connectCalls)
+        assertState(ConnectionState.Error::class.java, vm)
+    }
+
+    @Test
+    fun req7_afterAFailure_theNextTriggerTriesAgain() {
+        val vm = realModeViewModel()
+        real.connectFails = true
+        vm.onForeground()
+
+        real.connectFails = false
+        vm.leaveAndReturn()
+
+        assertEquals(2, real.connectCalls)
+        assertConnectedTo(saved, vm)
+    }
+
+    // --- Requirement 8: the user can interrupt an attempt ---
+
+    @Test
+    fun req8_disconnect_cancelsAnAutoConnectInProgress() {
+        val vm = realModeViewModel()
+        real.holdConnect = true
+        vm.onForeground()
+        assertState(ConnectionState.Connecting::class.java, vm)
+
+        vm.disconnect()
+        real.finishConnect(success = true) // too late: the attempt was aborted
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(1, real.connectCalls)
+        assertState(ConnectionState.Disconnected::class.java, vm)
+    }
+
+    @Test
+    fun req8_pickingAnotherAdapter_whileAutoConnecting_connectsToItRightAway() {
+        val settings = realModeSettings()
+        val vm = realModeViewModel(settings)
+        real.holdConnect = true
+        vm.onForeground()
+
+        vm.connectDevice(other)
+        assertEquals(listOf(saved, other), real.attempts)
+
+        real.finishConnect(success = true)
+        assertConnectedTo(other, vm)
+        assertEquals(other, settings.stored.lastAdapter)
+    }
+
+    @Test
+    fun req8_pickingAnotherAdapter_whileAManualAttemptRuns_connectsToItRightAway() {
+        val vm = realModeViewModel(realModeSettings(lastAdapter = null))
+        real.holdConnect = true
+        vm.connectDevice(saved)
+
+        vm.connectDevice(other)
+
+        assertEquals(listOf(saved, other), real.attempts)
+        real.finishConnect(success = true)
+        assertConnectedTo(other, vm)
+    }
+
+    @Test
+    fun req8_anotherAdapterWithTheSameName_isStillAnotherAdapter() {
+        val twin = BluetoothDeviceModel(saved.name, "00:00:00:00:00:0C")
+        val vm = realModeViewModel(realModeSettings(lastAdapter = null))
+        real.holdConnect = true
+        vm.connectDevice(saved)
+
+        vm.connectDevice(twin)
+
+        assertEquals(listOf(saved, twin), real.attempts)
+    }
+
+    @Test
+    fun req8_pickingTheSameAdapter_whileAutoConnecting_isIgnored() {
+        val vm = realModeViewModel()
+        real.holdConnect = true
+        vm.onForeground()
+        assertEquals(1, real.connectCalls)
+
+        vm.connectDevice(saved)
+
+        assertEquals(1, real.connectCalls)
+    }
+
+    // --- Requirement 9: Disconnect pressed by the user ---
+
+    @Test
+    fun req9_afterDisconnect_noTriggerAutoConnects() {
+        val vm = realModeViewModel()
+        vm.onForeground()
+        assertEquals(1, real.connectCalls)
+
+        vm.disconnect()
+        vm.leaveAndReturn()
+        vm.onPermissionGranted()
+        vm.toggleMockMode(true)
+        vm.toggleMockMode(false)
+
+        assertEquals(1, real.connectCalls)
+    }
+
+    @Test
+    fun req9_cancellingAnAttempt_alsoBlocksAutoConnect() {
+        val vm = realModeViewModel()
+        real.holdConnect = true
+        vm.onForeground()
+        assertEquals(1, real.connectCalls)
+
+        vm.disconnect()
+        vm.leaveAndReturn()
+
+        assertEquals(1, real.connectCalls)
+    }
+
+    @Test
+    fun req9_theBlockOutlivesTheViewModel_butNotTheProcess() {
+        val flag = UserDisconnectFlag()
+        val first = realModeViewModel(userDisconnect = flag)
+        first.onForeground()
+        first.disconnect()
+
+        realModeViewModel(userDisconnect = flag).onForeground() // new screen, same process
+        assertEquals(1, real.connectCalls)
+
+        realModeViewModel(userDisconnect = UserDisconnectFlag()).onForeground() // new process
+        assertEquals(2, real.connectCalls)
+    }
+
+    @Test
+    fun req9_successfulManualConnection_liftsTheBlock() {
+        val vm = realModeViewModel()
+        vm.onForeground()
+        vm.disconnect()
+
+        vm.connectDevice(saved)
+        real.state.value = ConnectionState.Error("Link lost")
+        vm.leaveAndReturn()
+
+        assertEquals(3, real.connectCalls) // launch, by hand, return
+    }
+
+    @Test
+    fun req9_failedManualConnection_doesNotLiftTheBlock() {
+        val vm = realModeViewModel()
+        vm.onForeground()
+        vm.disconnect()
+
+        real.connectFails = true
+        vm.connectDevice(saved)
+        vm.leaveAndReturn()
+
+        assertEquals(2, real.connectCalls) // launch, by hand
+    }
+
+    @Test
+    fun req9_lostLink_doesNotBlockAutoConnect() {
+        val flag = UserDisconnectFlag()
+        val vm = realModeViewModel(userDisconnect = flag)
+        vm.onForeground()
+
+        real.state.value = ConnectionState.Error("Link lost")
+        vm.leaveAndReturn()
+
+        assertEquals(2, real.connectCalls)
+        assertFalse(flag.isSet)
+    }
+
+    @Test
+    fun req9_switchingModes_isNotAUserDisconnect() {
+        val vm = realModeViewModel()
+        vm.onForeground()
+
+        vm.toggleMockMode(true)
+        vm.toggleMockMode(false)
+
+        assertEquals(2, real.connectCalls)
+        assertConnectedTo(saved, vm)
+    }
+
+    @Test
+    fun req9_closingTheScreen_isNotAUserDisconnect() {
+        val flag = UserDisconnectFlag()
+        val store = ViewModelStore()
+        val vm = ViewModelProvider(
+            store,
+            viewModelFactory { initializer { realModeViewModel(userDisconnect = flag) } }
+        )[ConnectionViewModel::class.java]
+        vm.onForeground()
+
+        store.clear()
+        realModeViewModel(userDisconnect = flag).onForeground()
+
+        assertEquals(2, real.connectCalls)
+    }
+
+    @Test
+    fun req9_disconnectInMockMode_doesNotBlockTheRealAdapter() {
+        real.devices = listOf(saved, other)
+        val vm = newViewModel(settings = FakeSettingsRepository(ConnectionSettings(lastAdapter = saved)))
+        vm.onForeground()
+        vm.connectDevice(mock.devices.first())
+        vm.disconnect()
+
+        vm.toggleMockMode(false)
+
+        assertEquals(listOf(saved), real.attempts)
+    }
+
+    // --- Requirement 10: the setting and the saved adapter are exposed ---
+
+    @Test
+    fun req10_autoConnect_isOnByDefault() {
+        assertTrue(viewModel.autoConnectEnabled.value)
+    }
+
+    @Test
+    fun req10_autoConnectSetting_isPersistedAndExposed() {
+        val settings = FakeSettingsRepository()
+        val vm = newViewModel(settings = settings)
+
+        vm.setAutoConnect(false)
+        assertFalse(settings.stored.autoConnect)
+        assertFalse(vm.autoConnectEnabled.value)
+        assertFalse(newViewModel(settings = settings).autoConnectEnabled.value)
+
+        vm.setAutoConnect(true)
+        assertTrue(settings.stored.autoConnect)
+        assertTrue(vm.autoConnectEnabled.value)
+    }
+
+    @Test
+    fun req10_savedAdapter_isExposed() {
+        val vm = realModeViewModel()
+
+        assertEquals(saved, vm.lastAdapter.value)
+    }
+
+    // --- Timing: settings arrive from disk after the app is already visible ---
+
+    @Test
+    fun lateSettings_launchStillConnectsOnceTheyArrive() {
+        val settings = realModeSettings(loaded = false)
+        val vm = realModeViewModel(settings)
+        vm.onForeground()
+        assertEquals(0, real.connectCalls)
+
+        settings.load()
+
+        assertEquals(listOf(saved), real.attempts)
+        assertEquals(0, mock.connectCalls)
+        assertConnectedTo(saved, vm)
+    }
+
+    @Test
+    fun lateSettings_rotationBeforeTheyArrive_stillGivesExactlyOneAttempt() {
+        val settings = realModeSettings(loaded = false)
+        val vm = realModeViewModel(settings)
+        real.connectFails = true
+        vm.onForeground()
+        vm.rotate()
+
+        settings.load()
+
+        assertEquals(1, real.connectCalls)
+    }
+
+    private class FakeSettingsRepository(
+        initial: ConnectionSettings = ConnectionSettings(),
+        loaded: Boolean = true
+    ) : ConnectionSettingsRepository {
+        /** What is "on disk". */
+        var stored = initial
+            private set
+        private val emitted = MutableStateFlow(if (loaded) initial else null)
+
+        override val settings: Flow<ConnectionSettings> = emitted.filterNotNull()
+
+        /** The slow first read from disk completes. */
+        fun load() {
+            emitted.value = stored
+        }
+
+        override suspend fun setMockMode(isMock: Boolean) = write { it.copy(isMockMode = isMock) }
+
+        override suspend fun setAutoConnect(enabled: Boolean) = write { it.copy(autoConnect = enabled) }
+
+        override suspend fun setLastAdapter(device: BluetoothDeviceModel) = write { it.copy(lastAdapter = device) }
+
+        private fun write(change: (ConnectionSettings) -> ConnectionSettings) {
+            stored = change(stored)
+            if (emitted.value != null) emitted.value = stored
+        }
+    }
+
     private class FakeDataSource(prefix: String, private val isMock: Boolean) : BluetoothDataSource {
         var devices = listOf(BluetoothDeviceModel("$prefix-device", "00:00:00:00:00:01", isMock = isMock))
         val state = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
@@ -248,6 +873,23 @@ class ConnectionViewModelTest {
 
         var connectCalls = 0
         var disconnectCalls = 0
+        val attempts = mutableListOf<BluetoothDeviceModel>()
+        var connectFails = false
+
+        /** Keeps connect() in progress until [finishConnect], a newer connect() or disconnect(). */
+        var holdConnect = false
+
+        /** Outcome of the attempt in progress: success, failure, or null when aborted. */
+        private var pending: CompletableDeferred<Boolean?>? = null
+
+        fun finishConnect(success: Boolean) {
+            pending?.complete(success)
+        }
+
+        private fun abortPending() {
+            pending?.complete(null)
+            pending = null
+        }
         val sentCommands = mutableListOf<String>()
 
         /** Reply to a sent command, or null for silence. */
@@ -260,12 +902,27 @@ class ConnectionViewModelTest {
 
         override suspend fun connect(device: BluetoothDeviceModel): Boolean {
             connectCalls++
-            state.value = ConnectionState.Connected(device.name, device.address, isMock)
-            return true
+            attempts.add(device)
+            abortPending()
+            state.value = ConnectionState.Connecting(device.name)
+            var success = !connectFails
+            if (holdConnect) {
+                val outcome = CompletableDeferred<Boolean?>()
+                pending = outcome
+                success = outcome.await() ?: return false // aborted: leave the state alone
+                if (pending === outcome) pending = null
+            }
+            state.value = if (success) {
+                ConnectionState.Connected(device.name, device.address, isMock)
+            } else {
+                ConnectionState.Error("Connection failed")
+            }
+            return success
         }
 
         override suspend fun disconnect() {
             disconnectCalls++
+            abortPending()
             state.value = ConnectionState.Disconnected
         }
 

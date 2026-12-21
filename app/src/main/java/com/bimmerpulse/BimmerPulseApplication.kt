@@ -1,8 +1,11 @@
 package com.bimmerpulse
 
+import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
+import androidx.core.content.ContextCompat
 import androidx.datastore.preferences.preferencesDataStore
 import com.bimmerpulse.data.datasource.AndroidBluetoothTransport
 import com.bimmerpulse.data.datasource.LoggingBluetoothDataSource
@@ -11,8 +14,11 @@ import com.bimmerpulse.data.datasource.ReadOnlyBluetoothDataSource
 import com.bimmerpulse.data.datasource.RealBluetoothDataSourceImpl
 import com.bimmerpulse.data.logging.ObdSessionLogger
 import com.bimmerpulse.data.session.ObdSession
+import com.bimmerpulse.data.settings.DataStoreConnectionSettingsRepository
 import com.bimmerpulse.data.settings.DataStoreDashboardLayoutRepository
+import com.bimmerpulse.domain.repository.ConnectionSettingsRepository
 import com.bimmerpulse.domain.repository.DashboardLayoutRepository
+import com.bimmerpulse.ui.connection.UserDisconnectFlag
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -59,6 +65,18 @@ class BimmerPulseApplication : Application() {
     val dashboardLayoutRepository: DashboardLayoutRepository by lazy {
         DataStoreDashboardLayoutRepository(settingsDataStore)
     }
+
+    val connectionSettingsRepository: ConnectionSettingsRepository by lazy {
+        DataStoreConnectionSettingsRepository(settingsDataStore)
+    }
+
+    val userDisconnectFlag = UserDisconnectFlag()
+
+    /** Android 12+ needs BLUETOOTH_CONNECT at runtime to reach a paired device. */
+    fun hasBluetoothPermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) ==
+            PackageManager.PERMISSION_GRANTED
 
     val mockSession: ObdSession by lazy {
         ObdSession(
