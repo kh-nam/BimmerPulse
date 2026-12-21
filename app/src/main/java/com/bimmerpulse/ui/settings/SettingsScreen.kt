@@ -139,7 +139,12 @@ fun SettingsScreen(viewModel: ConnectionViewModel, onBack: () -> Unit, onOpenDia
                             Button(
                                 onClick = { viewModel.sendTestCommand(command) },
                                 enabled = connected,
-                                colors = ButtonDefaults.buttonColors(containerColor = BmwBlue)
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = BmwBlue,
+                                    // The theme's disabled colors are meant for a light background and vanish here.
+                                    disabledContainerColor = BmwBlue.copy(alpha = 0.3f),
+                                    disabledContentColor = Color.White.copy(alpha = 0.5f)
+                                )
                             ) { Text(label) }
                         }
                 }
