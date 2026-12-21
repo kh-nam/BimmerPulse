@@ -80,44 +80,40 @@ class DashboardViewModel(
     private var stoppedJob: Job? = null
     private var pendingStop: Job? = null
 
-    /** Starts polling unless it already runs. Also used to retry after [DashboardStatus.Stopped]. */
+    /** Follows the adapter link of [session] while the dashboard is visible. */
+    private var linkJob: Job? = null
+    private var session: ObdSession? = null
+    private var link: ConnectionState? = null
+
+    /** The adapter the latest poll was started for. */
+    private var polledAdapter: ConnectionState.Connected? = null
+
+    /**
+     * The dashboard became visible: from now on polls whenever an adapter is connected. Also used to retry after
+     * [DashboardStatus.Stopped].
+     */
     fun start() {
         pendingStop?.cancel()
         pendingStop = null
-        if (pollJob?.isActive == true) return
-        val session = sessionProvider()
-        val previous = stoppedJob
-        _uiState.update { DashboardUiState(status = DashboardStatus.Starting, isMock = it.isMock, layout = it.layout) }
-
-        pollJob = viewModelScope.launch {
-            previous?.join() // its claim on the session is released only when its cancellation completes
-            val linkWatcher = launch {
-                session.source.connectionState.collect { link -> onLinkState(link) }
-            }
-            try {
-                observeMetricsFor(session) { _uiState.value.layout.pollCommands() }().collect { event ->
-                    when (event) {
-                        is VehicleMetricsEvent.Update -> _uiState.update {
-                            it.copy(
-                                status = DashboardStatus.Live,
-                                metrics = event.metrics,
-                                alerts = DashboardAlerts.evaluate(event.metrics)
-                            )
-                        }
-                        is VehicleMetricsEvent.Stopped -> _uiState.update {
-                            it.copy(status = DashboardStatus.Stopped(event.reason))
-                        }
-                    }
-                }
-            } finally {
-                linkWatcher.cancel()
-            }
+        val current = sessionProvider()
+        if (current !== session) {
+            stopWatching()
+            // Values of the other mode's session must not pass for values of this one.
+            if (session != null) _uiState.update { DashboardUiState(layout = it.layout) }
+            session = current
         }
+        if (linkJob?.isActive == true) {
+            (link as? ConnectionState.Connected)?.let(::startPolling)
+            return
+        }
+        link = null
+        linkJob = viewModelScope.launch { current.source.connectionState.collect(::onLinkState) }
+        if (link !is ConnectionState.Connected) _uiState.update { it.copy(status = DashboardStatus.Idle) }
     }
 
     /**
-     * Stops polling after [stopGraceMs], or right away if [immediately] (leaving the screen on purpose, so
-     * diagnostics can use the adapter at once). Cancelling the poll releases the adapter session.
+     * The dashboard is hidden: stops polling after [stopGraceMs], or right away if [immediately] (leaving on
+     * purpose, so diagnostics can use the adapter at once). Cancelling the poll releases the adapter session.
      * A final [DashboardStatus.Stopped] is kept so the screen can still say why polling ended.
      */
     fun stop(immediately: Boolean = false) {
@@ -134,22 +130,78 @@ class DashboardViewModel(
     }
 
     private fun stopNow() {
-        pollJob?.let {
-            it.cancel()
-            stoppedJob = it
-        }
-        pollJob = null
+        stopWatching()
         _uiState.update { if (it.status is DashboardStatus.Stopped) it else it.copy(status = DashboardStatus.Idle) }
     }
 
-    private fun onLinkState(link: ConnectionState) {
-        _uiState.update { state ->
-            when {
-                link is ConnectionState.Connected -> state.copy(isMock = link.isMock)
-                // Only after values arrived: a link that is down from the start ends polling right away.
-                state.status == DashboardStatus.Live -> state.copy(status = DashboardStatus.Reconnecting)
-                else -> state
+    private fun stopWatching() {
+        linkJob?.cancel()
+        linkJob = null
+        stopPolling()
+    }
+
+    private fun startPolling(adapter: ConnectionState.Connected) {
+        val session = session ?: return
+        if (pollJob?.isActive == true) return
+        val previous = stoppedJob
+        polledAdapter = adapter
+        _uiState.update { DashboardUiState(status = DashboardStatus.Starting, isMock = adapter.isMock, layout = it.layout) }
+
+        pollJob = viewModelScope.launch {
+            previous?.join() // its claim on the session is released only when its cancellation completes
+            observeMetricsFor(session) { _uiState.value.layout.pollCommands() }().collect { event ->
+                when (event) {
+                    is VehicleMetricsEvent.Update -> _uiState.update {
+                        it.copy(
+                            status = DashboardStatus.Live,
+                            metrics = event.metrics,
+                            alerts = DashboardAlerts.evaluate(event.metrics)
+                        )
+                    }
+                    is VehicleMetricsEvent.Stopped -> _uiState.update {
+                        it.copy(status = DashboardStatus.Stopped(event.reason))
+                    }
+                }
             }
+        }
+    }
+
+    /** Cancels a running poll. One that already ended on its own keeps its reason on screen. */
+    private fun stopPolling() {
+        val job = pollJob ?: return
+        pollJob = null
+        if (!job.isActive) return
+        job.cancel()
+        stoppedJob = job
+        _uiState.update {
+            if (it.status is DashboardStatus.Stopped) it
+            else it.copy(status = DashboardStatus.Idle, alerts = emptyList())
+        }
+    }
+
+    private fun onLinkState(new: ConnectionState) {
+        val previous = link
+        link = new
+        when (new) {
+            is ConnectionState.Connected -> {
+                _uiState.update { it.copy(isMock = new.isMock) }
+                if (polledAdapter?.address != new.address) stopPolling()
+                val newlyConnected = (previous as? ConnectionState.Connected)?.address != new.address
+                if (newlyConnected) startPolling(new) // no-op for a reconnect during a running poll
+            }
+            // Only a user disconnect ends up here (a lost link is an Error): the poll must not reconnect.
+            ConnectionState.Disconnected -> stopPolling()
+            // Another adapter was picked: the poll must not reconnect the old one over it.
+            is ConnectionState.Connecting ->
+                if (new.deviceName == polledAdapter?.deviceName) showReconnecting() else stopPolling()
+            is ConnectionState.Error -> showReconnecting() // the poll reconnects by itself
+        }
+    }
+
+    /** Only after values arrived; before that the poll is still starting. */
+    private fun showReconnecting() {
+        _uiState.update {
+            if (it.status == DashboardStatus.Live) it.copy(status = DashboardStatus.Reconnecting) else it
         }
     }
 }

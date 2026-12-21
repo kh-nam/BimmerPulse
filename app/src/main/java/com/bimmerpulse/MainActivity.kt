@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -21,7 +22,6 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.bimmerpulse.data.repository.VehicleRepositoryImpl
 import com.bimmerpulse.domain.model.ObdCommand
 import com.bimmerpulse.domain.usecase.ObserveVehicleMetricsUseCase
-import com.bimmerpulse.ui.connection.ConnectionScreen
 import com.bimmerpulse.ui.connection.ConnectionViewModel
 import com.bimmerpulse.ui.dashboard.DashboardEditorScreen
 import com.bimmerpulse.ui.dashboard.DashboardEditorViewModel
@@ -30,8 +30,9 @@ import com.bimmerpulse.ui.dashboard.PollWhileVisible
 import com.bimmerpulse.ui.dashboard.DashboardViewModel
 import com.bimmerpulse.ui.probe.ProbeScreen
 import com.bimmerpulse.ui.probe.ProbeViewModel
+import com.bimmerpulse.ui.settings.SettingsScreen
 
-private enum class Screen { CONNECTION, DASHBOARD, DASHBOARD_EDITOR, PROBE }
+private enum class Screen { DASHBOARD, DASHBOARD_EDITOR, SETTINGS, PROBE }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -102,36 +103,38 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            var screen by rememberSaveable { mutableStateOf(Screen.CONNECTION) }
+            var screen by rememberSaveable { mutableStateOf(Screen.DASHBOARD) }
             when (screen) {
-                Screen.PROBE -> {
-                    BackHandler { screen = Screen.CONNECTION }
-                    ProbeScreen(viewModel = probeViewModel, onBack = { screen = Screen.CONNECTION })
-                }
-                Screen.DASHBOARD -> {
-                    // Leaving on purpose: free the adapter at once (no grace period) for diagnostics.
-                    val leaveDashboard = {
+                // Back on the dashboard is left to the system: it is the start screen.
+                Screen.DASHBOARD -> DashboardScreen(
+                    viewModel = dashboardViewModel,
+                    connectionViewModel = connectionViewModel,
+                    onEditLayout = { screen = Screen.DASHBOARD_EDITOR },
+                    onOpenSettings = {
+                        // Leaving on purpose: free the adapter at once (no grace period) for diagnostics.
                         dashboardViewModel.stop(immediately = true)
-                        screen = Screen.CONNECTION
+                        screen = Screen.SETTINGS
                     }
-                    BackHandler(onBack = leaveDashboard)
-                    DashboardScreen(
-                        viewModel = dashboardViewModel,
-                        onBack = leaveDashboard,
-                        onEditLayout = { screen = Screen.DASHBOARD_EDITOR }
-                    )
-                }
+                )
                 Screen.DASHBOARD_EDITOR -> {
                     // Keeps polling meanwhile, so edits show on the dashboard at once (no new adapter reset).
-                    PollWhileVisible(dashboardViewModel)
+                    val isMockMode by connectionViewModel.isMockMode.collectAsState()
+                    PollWhileVisible(dashboardViewModel, sessionKey = isMockMode)
                     BackHandler { screen = Screen.DASHBOARD }
                     DashboardEditorScreen(viewModel = dashboardEditorViewModel, onBack = { screen = Screen.DASHBOARD })
                 }
-                Screen.CONNECTION -> ConnectionScreen(
-                    viewModel = connectionViewModel,
-                    onNavigateToDashboard = { screen = Screen.DASHBOARD },
-                    onNavigateToProbe = { screen = Screen.PROBE }
-                )
+                Screen.SETTINGS -> {
+                    BackHandler { screen = Screen.DASHBOARD }
+                    SettingsScreen(
+                        viewModel = connectionViewModel,
+                        onBack = { screen = Screen.DASHBOARD },
+                        onOpenDiagnostics = { screen = Screen.PROBE }
+                    )
+                }
+                Screen.PROBE -> {
+                    BackHandler { screen = Screen.SETTINGS }
+                    ProbeScreen(viewModel = probeViewModel, onBack = { screen = Screen.SETTINGS })
+                }
             }
         }
     }

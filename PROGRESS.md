@@ -48,7 +48,7 @@
 - 로그 위치: `/sdcard/Android/data/com.bimmerpulse/files/logs/bimmerpulse-YYYYMMDD-HHMMSS.log` (`adb pull` 가능)
 - 사용 어댑터: Wrx-mini2.1 (ELM327 V2.1 Bluetooth 클론 추정) — BMW 확장 주소 명령(`ATCEA` 등) 지원 여부는 첫 로그로 확인
 
-**현장 절차**: 주차 + 시동 ON → 앱에서 Mock 스위치 OFF → 어댑터 연결 → Diagnostics & Log → (선택: Car state 메모 입력) `Start auto recon` (1~3분) → `Share all logs (.zip)`. 필요하면 Marker 기록 / DID 스캔을 추가로 수행.
+**현장 절차**: 주차 + 시동 ON → 앱에서 ⋮ → Settings → Mock 스위치 OFF → 대시보드에서 어댑터 연결 → ⋮ → Settings → Diagnostics & Log → (선택: Car state 메모 입력) `Start auto recon` (1~3분) → `Share all logs (.zip)`. 필요하면 Marker 기록 / DID 스캔을 추가로 수행.
 
 ### 3-2. 실차 테스트 전 개선 (리뷰 1단계)
 | # | 문제 | 조치 |
@@ -232,7 +232,7 @@
 - 의존성: `androidx.lifecycle:lifecycle-runtime-compose:2.8.7` 추가.
 
 **4) 실차에서 확인할 것** (새 어댑터 vLinker BM+ 도착 후)
-1. Open Dashboard → `Starting` → `Live` 전환, 값이 표준 PID 로그와 일치하는지.
+1. 어댑터 연결 → `Starting` → `Live` 전환, 값이 표준 PID 로그와 일치하는지.
 2. 로그에서 대시보드 사이클 시간(`010C` 간격). 클론 대비 개선 여부.
 3. 시동 OFF → 약 3사이클 뒤 `Stopped(NO_RESPONSE)` 표시. 어댑터 분리 → `Reconnecting` → `CONNECTION_LOST`.
 4. 대시보드를 연 상태로 Diagnostics 기능이 거부되는지, 닫은 뒤 바로 되는지.
@@ -297,11 +297,20 @@
 
 ---
 
+### 3-12. 대시보드를 메인 화면으로 (2026-12-21)
+- **화면**: 시작 화면 = 대시보드. 상단 연결 칩(또는 \"Select adapter\" 배너) → 어댑터 시트(`ui/connection/AdapterSheet`, ModalBottomSheet: 연결/해제, \"Show all\"). ⋮ 메뉴 → Edit layout / Settings. Settings(`ui/settings/SettingsScreen`): Mock 스위치, Diagnostics & Log, OBD 테스트 콘솔, 버전. 기존 `ConnectionScreen`은 삭제.
+- **폴링 조건** (`DashboardViewModel`): 화면이 보이고 **어댑터가 연결된 동안만** 폴링. `start()`는 링크 상태를 구독하고, `stop()`은 5초 유예 후 구독과 폴링을 멈춤(Settings 진입은 즉시).
+  - `Disconnected`(사용자 해제)와 다른 어댑터 선택은 폴링을 즉시 취소 → 폴링의 자동 재연결이 사용자의 선택을 덮지 않음. 링크 오류(`Error`)는 기존대로 `Reconnecting`.
+  - 스스로 멈춘 뒤(`Stopped`)에도 새로 연결하면 자동 재시작. Mock/실차 전환 후에는 새 세션을 따르고 이전 값은 지움.
+- 테스트: 요구사항만 받은 별도 에이전트가 `DashboardViewModelTest`에 20건 추가. Mock으로 에뮬레이터에서 연결·교체·해제·모드 전환 확인. **실차 어댑터로는 미확인.**
+
+---
+
 ## 4. 현재 소스코드 구조
 ```
 app/src/main/java/com/bimmerpulse/
  ├── BimmerPulseApplication.kt      # 데이터소스·세션·로거 단일 소유
- ├── MainActivity.kt                # 화면 전환(연결 / 대시보드 / 대시보드 편집 / 진단), 권한 요청
+ ├── MainActivity.kt                # 화면 전환(대시보드 / 대시보드 편집 / 설정 / 진단), 권한 요청
  ├── domain/
  │    ├── model/                    # ConnectionState, BluetoothDeviceModel, SensorReading, SensorMetrics(부스트/토크 파생값), ObdCommand(CORE/EXTENDED/DASHBOARD), DashboardAlert(경고 규칙), DashboardLayout(GaugeId/GaugeStyle)
  │    ├── repository/               # BluetoothDataSource, VehicleRepository, DashboardLayoutRepository
@@ -317,7 +326,8 @@ app/src/main/java/com/bimmerpulse/
  │    └── logging/                  # ObdSessionLogger, LogArchiver
  └── ui/
       ├── common/                   # SessionMessages(세션 사용 중 안내)
-      ├── connection/               # ConnectionScreen, ConnectionViewModel
+      ├── connection/               # AdapterSheet, ConnectionViewModel
+      ├── settings/                 # SettingsScreen
       ├── dashboard/                # DashboardScreen, DashboardViewModel, Gauges(ArcGauge/ValueTile), GaugeSpecs, DashboardEditorScreen/ViewModel
       └── probe/                    # ProbeScreen, ProbeViewModel, LogSharing
 ```

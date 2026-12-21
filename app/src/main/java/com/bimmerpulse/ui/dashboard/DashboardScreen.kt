@@ -1,6 +1,7 @@
 package com.bimmerpulse.ui.dashboard
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -19,14 +21,16 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.MoreVert
 import com.bimmerpulse.domain.model.GaugeStyle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,11 +40,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -49,70 +60,98 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bimmerpulse.domain.model.AlertKind
 import com.bimmerpulse.domain.model.AlertLevel
+import com.bimmerpulse.domain.model.ConnectionState
 import com.bimmerpulse.domain.model.DashboardAlert
 import com.bimmerpulse.domain.model.DashboardAlerts
 import com.bimmerpulse.domain.model.SensorMetrics
 import com.bimmerpulse.domain.model.StopReason
+import com.bimmerpulse.ui.connection.AdapterSheet
+import com.bimmerpulse.ui.connection.ConnectionViewModel
 import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
  * Keeps the dashboard polling while the calling screen is started (visible). Used by the dashboard and its layout
  * editor, so moving between the two keeps the poll (the stop grace bridges the switch) and edits apply live.
+ *
+ * @param sessionKey changes when the current session does (mock/real), so the new one is followed.
  */
 @Composable
-fun PollWhileVisible(viewModel: DashboardViewModel) {
-    LifecycleStartEffect(viewModel) {
+fun PollWhileVisible(viewModel: DashboardViewModel, sessionKey: Any? = null) {
+    LifecycleStartEffect(viewModel, sessionKey) {
         viewModel.start()
         onStopOrDispose { viewModel.stop() }
     }
 }
 
 /**
- * Live dashboard. Polling runs only while this screen (or the layout editor) is visible; [onBack] should stop it
- * right away (`viewModel.stop(immediately = true)`) so diagnostics can use the adapter.
+ * Live dashboard, the main screen. Polls while this screen (or the layout editor) is visible and an adapter is
+ * connected; the adapter is picked in a sheet on top. Callers that open a screen which needs the adapter should
+ * stop the poll right away (`viewModel.stop(immediately = true)`).
  */
 @Composable
-fun DashboardScreen(viewModel: DashboardViewModel, onBack: () -> Unit, onEditLayout: () -> Unit) {
+fun DashboardScreen(
+    viewModel: DashboardViewModel,
+    connectionViewModel: ConnectionViewModel,
+    onEditLayout: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    PollWhileVisible(viewModel)
-    DashboardContent(state = state, onRetry = viewModel::start, onBack = onBack, onEditLayout = onEditLayout)
+    val connection by connectionViewModel.connectionState.collectAsState()
+    val isMockMode by connectionViewModel.isMockMode.collectAsState()
+    var showAdapterSheet by rememberSaveable { mutableStateOf(false) }
+    PollWhileVisible(viewModel, sessionKey = isMockMode)
+    DashboardContent(
+        state = state,
+        connection = connection,
+        isMockMode = isMockMode,
+        onRetry = viewModel::start,
+        onSelectAdapter = { showAdapterSheet = true },
+        onEditLayout = onEditLayout,
+        onOpenSettings = onOpenSettings
+    )
+    if (showAdapterSheet) {
+        AdapterSheet(
+            viewModel = connectionViewModel,
+            isReconnecting = state.status == DashboardStatus.Reconnecting,
+            onDismiss = { showAdapterSheet = false }
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardContent(
     state: DashboardUiState,
+    connection: ConnectionState,
+    isMockMode: Boolean,
     onRetry: () -> Unit,
-    onBack: () -> Unit,
-    onEditLayout: () -> Unit = {}
+    onSelectAdapter: () -> Unit = {},
+    onEditLayout: () -> Unit = {},
+    onOpenSettings: () -> Unit = {}
 ) {
     val metrics = state.metrics
     val stale = state.status != DashboardStatus.Live
     val banner = bannerMessage(state.status)
+    // While the poll retries a lost link, its own banner says more than the link state does.
+    val showConnectionBanner =
+        connection !is ConnectionState.Connected && state.status != DashboardStatus.Reconnecting
 
     Scaffold(
         topBar = {
             TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
-                    }
-                },
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Dashboard", fontWeight = FontWeight.Bold, color = Color.White)
-                        if (state.isMock) {
+                        Text("BimmerPulse", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Color.White, maxLines = 1)
+                        if (isMockMode) {
                             Spacer(Modifier.width(8.dp))
                             Text("MOCK", fontSize = 11.sp, color = DashboardColors.warning)
                         }
                     }
                 },
                 actions = {
-                    IconButton(onClick = onEditLayout) {
-                        Icon(Icons.Filled.Edit, contentDescription = "Edit layout", tint = Color.White)
-                    }
-                    StatusChip(state.status)
+                    ConnectionChip(connection, state.status, onClick = onSelectAdapter)
+                    OverflowMenu(onEditLayout = onEditLayout, onOpenSettings = onOpenSettings)
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = DashboardColors.background)
             )
@@ -128,9 +167,13 @@ fun DashboardContent(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (banner != null) {
+            if (showConnectionBanner) {
+                item(key = "connection", span = { GridItemSpan(maxLineSpan) }) {
+                    ConnectionBanner(connection, onSelectAdapter)
+                }
+            } else if (banner != null) {
                 item(key = "banner", span = { GridItemSpan(maxLineSpan) }) {
-                    StatusBanner(state.status, banner, onRetry = onRetry, onBack = onBack)
+                    StatusBanner(state.status, banner, onRetry = onRetry, onSelectAdapter = onSelectAdapter)
                 }
             }
             items(
@@ -143,7 +186,7 @@ fun DashboardContent(
             if (state.layout.items.isEmpty()) {
                 item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
                     Text(
-                        text = "No gauges. Tap the pencil to add some.",
+                        text = "No gauges. Add some with \"Edit layout\" in the menu.",
                         color = Color.White,
                         fontSize = 14.sp,
                         modifier = Modifier.padding(vertical = 24.dp)
@@ -189,19 +232,94 @@ private object DashboardGridCells : GridCells {
     }
 }
 
+/** Adapter and polling state in one; opens the adapter sheet. */
 @Composable
-private fun StatusChip(status: DashboardStatus) {
-    val (text, color) = when (status) {
-        DashboardStatus.Idle -> "Paused" to DashboardColors.label
-        DashboardStatus.Starting -> "Starting" to DashboardColors.info
-        DashboardStatus.Live -> "Live" to Color(0xFF4CAF50)
-        DashboardStatus.Reconnecting -> "Reconnecting" to DashboardColors.warning
-        is DashboardStatus.Stopped -> "Stopped" to DashboardColors.critical
+private fun ConnectionChip(connection: ConnectionState, status: DashboardStatus, onClick: () -> Unit) {
+    val (text, color) = when {
+        status == DashboardStatus.Reconnecting -> "Reconnecting" to DashboardColors.warning
+        connection is ConnectionState.Connecting -> "Connecting" to DashboardColors.info
+        connection is ConnectionState.Error -> "Not connected" to DashboardColors.critical
+        connection !is ConnectionState.Connected -> "Not connected" to DashboardColors.label
+        status == DashboardStatus.Starting -> "Starting" to DashboardColors.info
+        status == DashboardStatus.Live -> connection.deviceName to Color(0xFF4CAF50)
+        status is DashboardStatus.Stopped -> "Stopped" to DashboardColors.critical
+        else -> connection.deviceName to DashboardColors.label
     }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 12.dp)) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(DashboardColors.card)
+            .clickable(onClickLabel = "Select adapter", onClick = onClick)
+            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
+    ) {
         Box(Modifier.size(10.dp).background(color, CircleShape))
         Spacer(Modifier.width(6.dp))
-        Text(text, color = Color.White, fontSize = 13.sp)
+        Text(
+            text = text,
+            color = Color.White,
+            fontSize = 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 120.dp)
+        )
+        Icon(Icons.Filled.ArrowDropDown, contentDescription = null, tint = Color.White)
+    }
+}
+
+@Composable
+private fun OverflowMenu(onEditLayout: () -> Unit, onOpenSettings: () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(Icons.Filled.MoreVert, contentDescription = "More options", tint = Color.White)
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = DashboardColors.card
+        ) {
+            DropdownMenuItem(
+                text = { Text("Edit layout", color = Color.White) },
+                onClick = { expanded = false; onEditLayout() }
+            )
+            DropdownMenuItem(
+                text = { Text("Settings", color = Color.White) },
+                onClick = { expanded = false; onOpenSettings() }
+            )
+        }
+    }
+}
+
+/** Shown while no adapter is connected: nothing is polled until one is. */
+@Composable
+private fun ConnectionBanner(connection: ConnectionState, onSelectAdapter: () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = DashboardColors.card),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (connection is ConnectionState.Connecting) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = DashboardColors.info)
+                    Spacer(Modifier.width(10.dp))
+                }
+                Text(
+                    text = when (connection) {
+                        is ConnectionState.Connecting -> "Connecting to ${connection.deviceName}..."
+                        is ConnectionState.Error -> connection.message
+                        else -> "No adapter connected."
+                    },
+                    color = Color.White,
+                    fontSize = 14.sp
+                )
+            }
+            Spacer(Modifier.size(8.dp))
+            Button(onClick = onSelectAdapter, colors = ButtonDefaults.buttonColors(containerColor = DashboardColors.bmwBlue)) {
+                Text("Select adapter")
+            }
+        }
     }
 }
 
@@ -219,7 +337,7 @@ private fun bannerMessage(status: DashboardStatus): String? = when (status) {
 
 /** Explains anything other than live data, with the action that helps. */
 @Composable
-private fun StatusBanner(status: DashboardStatus, message: String, onRetry: () -> Unit, onBack: () -> Unit) {
+private fun StatusBanner(status: DashboardStatus, message: String, onRetry: () -> Unit, onSelectAdapter: () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = DashboardColors.card),
         shape = RoundedCornerShape(12.dp),
@@ -240,7 +358,7 @@ private fun StatusBanner(status: DashboardStatus, message: String, onRetry: () -
                         Text("Retry")
                     }
                     if (status.reason == StopReason.CONNECTION_LOST) {
-                        OutlinedButton(onClick = onBack) { Text("Back to connection") }
+                        OutlinedButton(onClick = onSelectAdapter) { Text("Select adapter") }
                     }
                 }
             }
@@ -289,7 +407,9 @@ private fun DashboardLivePreview() {
         state = DashboardUiState(
             status = DashboardStatus.Live, metrics = metrics, alerts = DashboardAlerts.evaluate(metrics), isMock = true
         ),
-        onRetry = {}, onBack = {}
+        connection = ConnectionState.Connected("OBDLink CX (Mock - BMW M340i)", "00:11:22:33:44:55", isMock = true),
+        isMockMode = true,
+        onRetry = {}
     )
 }
 
@@ -302,7 +422,9 @@ private fun DashboardLandscapePreview() {
     )
     DashboardContent(
         state = DashboardUiState(status = DashboardStatus.Live, metrics = metrics, isMock = true),
-        onRetry = {}, onBack = {}
+        connection = ConnectionState.Connected("vLinker", "00:00:00:00:00:01", isMock = true),
+        isMockMode = true,
+        onRetry = {}
     )
 }
 
@@ -311,6 +433,19 @@ private fun DashboardLandscapePreview() {
 private fun DashboardStoppedPreview() {
     DashboardContent(
         state = DashboardUiState(status = DashboardStatus.Stopped(StopReason.NO_RESPONSE)),
-        onRetry = {}, onBack = {}
+        connection = ConnectionState.Connected("vLinker", "00:00:00:00:00:01"),
+        isMockMode = false,
+        onRetry = {}
+    )
+}
+
+@Preview(widthDp = 400, heightDp = 400)
+@Composable
+private fun DashboardNotConnectedPreview() {
+    DashboardContent(
+        state = DashboardUiState(),
+        connection = ConnectionState.Disconnected,
+        isMockMode = false,
+        onRetry = {}
     )
 }
