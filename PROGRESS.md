@@ -318,11 +318,20 @@
 ### 3-14. OBD adapter 선택을 Settings로 이동 (2026-12-21)
 3-12의 어댑터 시트(`AdapterSheet`)는 삭제.
 - **선택 화면** (`ui/connection/AdapterPickerScreen`): Settings의 \"OBD adapter\" 항목(연결된 기기 이름 / 저장된 기기 / Not set) 또는 대시보드 칩·배너에서 연다. 목록, Refresh, Show all, 기기별 Connect, 상태/오류. Disconnect는 없음. 여기서 고른 기기가 연결되면 대시보드로 돌아감. 대시보드에서 열었을 때는 폴링을 유지(진행 중인 재연결을 끊지 않음).
-- **대시보드** (`ui/dashboard/ConnectionActions`): 칩을 누르면 메뉴(Disconnect / Cancel / Connect to <기기> + Change OBD adapter…). 배너는 Retry/Connect + Change OBD adapter, 기기가 없으면 \"No OBD adapter set up.\" + Choose OBD adapter.
+- **대시보드** (`ui/dashboard/ConnectionActions`): 칩을 누르면 메뉴(Disconnect / Cancel / Connect to <기기> + Change OBD adapter…). 배너는 Retry/Connect + Change OBD adapter, 기기가 없으면 \"No OBD adapter set up.\" + Choose OBD adapter. (3-15에서 배너는 단순화됨)
 - **재시도 대상** (`ConnectionViewModel.retryTarget`): 현재 모드에서 마지막으로 연결에 성공한 기기. 실차는 저장된 어댑터, Mock은 이번 실행에서 연결한 기기(저장 안 함). `retry()`는 수동 연결과 동일.
 - **용어**: 화면 문구의 adapter → OBD adapter. recon 단계 이름(로그의 `STEP` 줄)도 `OBD adapter init/info/capability check`, `Restore OBD adapter`로 바뀜.
 - 테스트: 요구사항만 받은 별도 에이전트가 `ConnectionActionsTest` 13건, `ConnectionViewModelTest` 21건 추가. 단위 테스트 375건 통과. 에뮬레이터에서 Mock 연결·해제·재연결·교체, 존재하지 않는 주소로 연결 중 Cancel·실패·Retry 표시 확인. **실차 어댑터로는 미확인.**
 - **알려진 것(코드로 확인, 재현 안 함)**: 대시보드가 재연결 중일 때 Settings로 들어가면 폴링이 즉시 취소되어 링크 상태가 `Connecting`에 남을 수 있음(이번 변경 전부터). 대시보드 칩의 Cancel로 풀린다.
+
+### 3-15. 연결 배너 단순화: 칩 메뉴와 겹치는 버튼 제거 (2026-12-22)
+칩(상단 연결 상태 버튼)에 이미 메뉴가 있어, 배너는 그 상태에 맞는 동작 하나만 남기도록 좁힘 (`connectionBannerActions`).
+- **연결 중(Connecting)**: 배너 없음. 칩의 스피너/텍스트로 충분.
+- **실패(Error)**: 사유 메시지 + Retry 버튼만 (Change OBD adapter는 뺌).
+- **끊김(Disconnected) + 재시도 대상 있음**: Connect 버튼만 (Change OBD adapter는 뺌).
+- **재시도 대상 없음 / 연결됨 / 재연결 중**: 변경 없음.
+- \"Change OBD adapter\"는 이제 칩 메뉴에서만 누를 수 있음.
+- 테스트: 요구사항만 받은 별도 에이전트가 `ConnectionActionsTest`의 배너 테스트(req6/req7)를 새 요구사항에 맞춰 다시 작성(6건). 구현 전 3건이 의도한 이유로 실패하는 것 확인 후 구현. 단위 테스트 376건 통과. **에뮬레이터/실차 확인 전.**
 
 ---
 

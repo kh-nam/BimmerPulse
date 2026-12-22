@@ -139,34 +139,50 @@ class ConnectionActionsTest {
         }
     }
 
-    // --- Requirement 6: banner with a retry target ---
+    // --- Banner requirement 1: Connecting never shows a banner ---
 
     @Test
-    fun req6_disconnected_withRetryTarget_bannerIsConnectThenChangeAdapter() {
+    fun bannerReq1_connecting_noConnectionBanner_regardlessOfStatus() {
         for (status in notReconnecting) {
-            assertEquals(
-                "banner for disconnected / $status",
-                listOf(CONNECT, CHANGE_ADAPTER),
-                connectionBannerActions(disconnected, status, target)
-            )
+            for (retryTarget in targets) {
+                assertNull(
+                    "banner while connecting / $status / target=$retryTarget",
+                    connectionBannerActions(connecting, status, retryTarget)
+                )
+            }
         }
     }
 
+    // --- Banner requirement 2: Error + a retry target -> RETRY only ---
+
     @Test
-    fun req6_error_withRetryTarget_bannerIsRetryThenChangeAdapter() {
+    fun bannerReq2_error_withRetryTarget_bannerIsOnlyRetry() {
         for (status in notReconnecting) {
             assertEquals(
                 "banner for error / $status",
-                listOf(RETRY, CHANGE_ADAPTER),
+                listOf(RETRY),
                 connectionBannerActions(error, status, target)
             )
         }
     }
 
-    // --- Requirement 7: banner without a retry target, and when there is no banner ---
+    // --- Banner requirement 3: Disconnected + a retry target -> CONNECT only ---
 
     @Test
-    fun req7_notConnected_withoutRetryTarget_bannerIsOnlyChooseAdapter() {
+    fun bannerReq3_disconnected_withRetryTarget_bannerIsOnlyConnect() {
+        for (status in notReconnecting) {
+            assertEquals(
+                "banner for disconnected / $status",
+                listOf(CONNECT),
+                connectionBannerActions(disconnected, status, target)
+            )
+        }
+    }
+
+    // --- Banner requirement 4: Disconnected or Error without a retry target -> CHOOSE_ADAPTER only ---
+
+    @Test
+    fun bannerReq4_notConnected_withoutRetryTarget_bannerIsOnlyChooseAdapter() {
         for (state in listOf(disconnected, error)) {
             for (status in notReconnecting) {
                 assertEquals(
@@ -178,8 +194,10 @@ class ConnectionActionsTest {
         }
     }
 
+    // --- Banner requirement 5: Connected, or dashboard Reconnecting -> no banner, whatever the link state/target ---
+
     @Test
-    fun req7_connected_noConnectionBanner() {
+    fun bannerReq5_connected_noConnectionBanner() {
         for (state in listOf(connected, connectedMock)) {
             for (status in notReconnecting + DashboardStatus.Reconnecting) {
                 for (retryTarget in targets) {
@@ -193,9 +211,8 @@ class ConnectionActionsTest {
     }
 
     @Test
-    fun req7_dashboardReconnecting_noConnectionBanner() {
-        // Connecting is not specified for the banner, so it is left out here.
-        for (state in listOf(disconnected, error, connected)) {
+    fun bannerReq5_dashboardReconnecting_noConnectionBanner_whateverTheLinkState() {
+        for (state in allLinkStates) {
             for (retryTarget in targets) {
                 assertNull(
                     "banner for $state while reconnecting / target=$retryTarget",

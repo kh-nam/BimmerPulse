@@ -40,7 +40,10 @@ fun chipMenuActions(
     return listOfNotNull(linkAction, ConnectionAction.CHANGE_ADAPTER)
 }
 
-/** Buttons of the connection banner, in display order; null when the banner is not shown. */
+/**
+ * Buttons of the connection banner, in display order; null when the banner is not shown. "Change OBD adapter"
+ * is only in the chip menu: the banner stays to the single most useful action for the state it reports.
+ */
 fun connectionBannerActions(
     connection: ConnectionState,
     status: DashboardStatus,
@@ -48,8 +51,9 @@ fun connectionBannerActions(
 ): List<ConnectionAction>? = when {
     // While the poll retries a lost link, its own banner says more than the link state does.
     connection is ConnectionState.Connected || status == DashboardStatus.Reconnecting -> null
-    connection is ConnectionState.Connecting -> listOf(ConnectionAction.CHANGE_ADAPTER)
+    // The chip already shows "Connecting..."; a banner would only push the gauges down for nothing new.
+    connection is ConnectionState.Connecting -> null
     retryTarget == null -> listOf(ConnectionAction.CHOOSE_ADAPTER)
-    connection is ConnectionState.Error -> listOf(ConnectionAction.RETRY, ConnectionAction.CHANGE_ADAPTER)
-    else -> listOf(ConnectionAction.CONNECT, ConnectionAction.CHANGE_ADAPTER)
+    connection is ConnectionState.Error -> listOf(ConnectionAction.RETRY)
+    else -> listOf(ConnectionAction.CONNECT)
 }
