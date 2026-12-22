@@ -59,7 +59,10 @@ fun SettingsScreen(
     viewModel: ConnectionViewModel,
     onBack: () -> Unit,
     onOpenAdapterPicker: () -> Unit,
-    onOpenDiagnostics: () -> Unit
+    onOpenDiagnostics: () -> Unit,
+    /** The registered car's name, or null if none. */
+    carName: String?,
+    onOpenCarPicker: () -> Unit
 ) {
     val isMockMode by viewModel.isMockMode.collectAsState()
     val connectionState by viewModel.connectionState.collectAsState()
@@ -121,6 +124,21 @@ fun SettingsScreen(
                             text = (connectionState as? ConnectionState.Connected)?.deviceName
                                 ?: retryTarget?.name
                                 ?: "Not set",
+                            fontSize = 12.sp,
+                            color = Color.Gray
+                        )
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Color.White)
+                }
+            }
+
+            SettingsCard(onClick = onOpenCarPicker) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("My car", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
+                        Text(
+                            text = carName?.let { "$it: connects the OBD adapter when the phone connects to it" }
+                                ?: "Not set: pick the car's Bluetooth to connect on entering the car",
                             fontSize = 12.sp,
                             color = Color.Gray
                         )

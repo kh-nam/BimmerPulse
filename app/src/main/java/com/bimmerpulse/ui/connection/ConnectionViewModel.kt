@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.bimmerpulse.data.filter.ForbiddenCommandException
 import com.bimmerpulse.data.session.ObdSession
 import com.bimmerpulse.data.session.SessionUser
+import com.bimmerpulse.data.trip.NoTripSession
+import com.bimmerpulse.data.trip.TripSessionControl
 import com.bimmerpulse.ui.common.sessionBusyMessage
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
 import com.bimmerpulse.domain.model.ConnectionSettings
@@ -30,7 +32,9 @@ class ConnectionViewModel(
     private val settingsRepository: ConnectionSettingsRepository,
     private val hasBluetoothPermission: () -> Boolean = { true },
     private val userDisconnect: UserDisconnectFlag = UserDisconnectFlag(),
-    private val testCommandTimeoutMs: Long = 3_000
+    private val testCommandTimeoutMs: Long = 3_000,
+    /** The car trip session: it owns automatic attempts while it runs, and the link outlives the screen. */
+    private val tripSession: TripSessionControl = NoTripSession
 ) : ViewModel() {
 
     private val _isMockMode = MutableStateFlow(ConnectionSettings().isMockMode) // until the saved one is read
@@ -187,6 +191,8 @@ class ConnectionViewModel(
     private fun tryAutoConnect() {
         if (_isMockMode.value || !_autoConnectEnabled.value || userDisconnect.isSet) return
         if (!hasBluetoothPermission() || connectJob?.isActive == true) return
+        // The trip session is already connecting or waiting to retry: don't start a competing attempt.
+        if (tripSession.isAutoConnecting) return
         // The dashboard holds the session while it reconnects a lost link by itself.
         if (realSession.activeUser.value == SessionUser.DASHBOARD) return
         connect(_lastAdapter.value ?: return, automatic = true)
@@ -237,6 +243,7 @@ class ConnectionViewModel(
             return // someone else (the dashboard's reconnect) is already connecting it
         }
         connectJob?.cancel()
+        if (!_isMockMode.value) tripSession.onManualConnect(device)
         connect(device, automatic = false)
     }
 
@@ -247,7 +254,10 @@ class ConnectionViewModel(
 
     /** The user pressed Disconnect (also cancels an attempt). On a real adapter this blocks auto connect. */
     fun disconnect() {
-        if (!_isMockMode.value) userDisconnect.isSet = true
+        if (!_isMockMode.value) {
+            userDisconnect.isSet = true
+            tripSession.onUserDisconnect()
+        }
         autoConnectPending = false
         connectJob?.cancel()
         viewModelScope.launch {
@@ -277,8 +287,10 @@ class ConnectionViewModel(
 
     override fun onCleared() {
         // viewModelScope is already cancelled here; release the adapter on the outliving scope.
+        // During a car trip the real link belongs to the trip session, not to this screen.
+        val keepRealLink = tripSession.isActive
         cleanupScope.launch {
-            realSession.source.disconnect()
+            if (!keepRealLink) realSession.source.disconnect()
             mockSession.source.disconnect()
         }
         super.onCleared()

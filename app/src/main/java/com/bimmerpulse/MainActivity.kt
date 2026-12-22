@@ -1,21 +1,26 @@
 package com.bimmerpulse
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.core.util.Consumer
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -33,11 +38,22 @@ import com.bimmerpulse.ui.dashboard.PollWhileVisible
 import com.bimmerpulse.ui.dashboard.DashboardViewModel
 import com.bimmerpulse.ui.probe.ProbeScreen
 import com.bimmerpulse.ui.probe.ProbeViewModel
+import com.bimmerpulse.ui.settings.CarPickerScreen
 import com.bimmerpulse.ui.settings.SettingsScreen
 
-private enum class Screen { DASHBOARD, DASHBOARD_EDITOR, SETTINGS, ADAPTER_PICKER, PROBE }
+private enum class Screen { DASHBOARD, DASHBOARD_EDITOR, SETTINGS, ADAPTER_PICKER, CAR_PICKER, PROBE }
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        private const val EXTRA_SHOW_DASHBOARD = "com.bimmerpulse.SHOW_DASHBOARD"
+
+        /** Brings the app to the front on the dashboard (the trip notification's tap). */
+        fun showDashboardIntent(context: Context): Intent =
+            Intent(context, MainActivity::class.java)
+                .putExtra(EXTRA_SHOW_DASHBOARD, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as BimmerPulseApplication
@@ -53,7 +69,8 @@ class MainActivity : ComponentActivity() {
                             cleanupScope = app.appScope,
                             settingsRepository = app.connectionSettingsRepository,
                             hasBluetoothPermission = { app.hasBluetoothPermission() },
-                            userDisconnect = app.userDisconnectFlag
+                            userDisconnect = app.userDisconnectFlag,
+                            tripSession = app.tripSession
                         )
                     }
                 }
@@ -93,15 +110,17 @@ class MainActivity : ComponentActivity() {
                 }
             )
 
-            // Android 12+ requires BLUETOOTH_CONNECT at runtime to read bonded devices.
+            // BLUETOOTH_CONNECT is needed at runtime to read bonded devices.
             val permissionLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestPermission()
             ) { granted ->
-                if (granted) connectionViewModel.onPermissionGranted()
+                if (granted) {
+                    connectionViewModel.onPermissionGranted()
+                    app.carRegistration.refresh() // the car's name comes from the paired devices
+                }
             }
             LaunchedEffect(Unit) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                    ContextCompat.checkSelfPermission(
+                if (ContextCompat.checkSelfPermission(
                         this@MainActivity, Manifest.permission.BLUETOOTH_CONNECT
                     ) != PackageManager.PERMISSION_GRANTED
                 ) {
@@ -116,6 +135,27 @@ class MainActivity : ComponentActivity() {
             }
 
             var screen by rememberSaveable { mutableStateOf(Screen.DASHBOARD) }
+            // The trip notification was tapped while the app was open: show the dashboard.
+            DisposableEffect(Unit) {
+                val listener = Consumer<Intent> { intent ->
+                    if (intent.getBooleanExtra(EXTRA_SHOW_DASHBOARD, false)) screen = Screen.DASHBOARD
+                }
+                addOnNewIntentListener(listener)
+                onDispose { removeOnNewIntentListener(listener) }
+            }
+
+            // Car registration: the system confirmation dialog, then the notification permission for the trip.
+            val car by app.carRegistration.car.collectAsState()
+            var carMessage by rememberSaveable { mutableStateOf<String?>(null) }
+            val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { }
+            val carConfirmationLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartIntentSenderForResult()
+            ) { result ->
+                if (result.resultCode != RESULT_OK) carMessage = "Not registered: the confirmation was cancelled."
+                app.carRegistration.refresh()
+            }
             // Where the OBD adapter picker was opened from, so Back returns there.
             var pickerFromSettings by rememberSaveable { mutableStateOf(false) }
             when (screen) {
@@ -154,7 +194,45 @@ class MainActivity : ComponentActivity() {
                             pickerFromSettings = true
                             screen = Screen.ADAPTER_PICKER
                         },
-                        onOpenDiagnostics = { screen = Screen.PROBE }
+                        onOpenDiagnostics = { screen = Screen.PROBE },
+                        carName = car?.name,
+                        onOpenCarPicker = {
+                            carMessage = null
+                            screen = Screen.CAR_PICKER
+                        }
+                    )
+                }
+                Screen.CAR_PICKER -> {
+                    BackHandler { screen = Screen.SETTINGS }
+                    // All paired devices: the head unit is not an OBD adapter, so the adapter filter doesn't apply.
+                    val devices = remember { app.realSession.source.getPairedDevices() }
+                    CarPickerScreen(
+                        car = car,
+                        devices = devices,
+                        message = carMessage,
+                        onPick = { device ->
+                            carMessage = null
+                            app.carRegistration.register(
+                                device,
+                                onConfirmationNeeded = { sender ->
+                                    carConfirmationLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                                },
+                                onResult = { error ->
+                                    carMessage = error
+                                    val canNotify = ContextCompat.checkSelfPermission(
+                                        this@MainActivity, Manifest.permission.POST_NOTIFICATIONS
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (error == null && !canNotify) {
+                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                }
+                            )
+                        },
+                        onRemove = {
+                            carMessage = null
+                            app.carRegistration.unregister()
+                        },
+                        onBack = { screen = Screen.SETTINGS }
                     )
                 }
                 Screen.ADAPTER_PICKER -> {

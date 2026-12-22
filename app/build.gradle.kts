@@ -17,7 +17,8 @@ android {
 
     defaultConfig {
         applicationId = "com.bimmerpulse"
-        minSdk = 26
+        // 33: companion device presence (car trigger) and runtime notification permission.
+        minSdk = 33
         targetSdk = 35
         versionCode = 1
         versionName = "1.0.0"

@@ -16,12 +16,21 @@ import com.bimmerpulse.data.logging.ObdSessionLogger
 import com.bimmerpulse.data.session.ObdSession
 import com.bimmerpulse.data.settings.DataStoreConnectionSettingsRepository
 import com.bimmerpulse.data.settings.DataStoreDashboardLayoutRepository
+import com.bimmerpulse.data.trip.TripSession
+import com.bimmerpulse.data.trip.TripStatus
+import com.bimmerpulse.trip.CarRegistration
+import com.bimmerpulse.trip.TripForegroundService
 import com.bimmerpulse.domain.repository.ConnectionSettingsRepository
 import com.bimmerpulse.domain.repository.DashboardLayoutRepository
 import com.bimmerpulse.ui.connection.UserDisconnectFlag
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import com.bimmerpulse.data.logging.LogType
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import java.io.File
 
 /** One DataStore per file per process (DataStore requirement): declared once, at top level. */
@@ -72,11 +81,44 @@ class BimmerPulseApplication : Application() {
 
     val userDisconnectFlag = UserDisconnectFlag()
 
-    /** Android 12+ needs BLUETOOTH_CONNECT at runtime to reach a paired device. */
+    /** BLUETOOTH_CONNECT is a runtime permission (Android 12+, so always with minSdk 33). */
     fun hasBluetoothPermission(): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) ==
+        ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) ==
             PackageManager.PERMISSION_GRANTED
+
+    /** Main-thread scope: [TripSession] is single-threaded by design. */
+    private val mainScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    /** The car trip: started by [com.bimmerpulse.trip.CarPresenceService], shown by [TripForegroundService]. */
+    val tripSession: TripSession by lazy {
+        TripSession(
+            session = realSession,
+            settings = connectionSettingsRepository,
+            hasBluetoothPermission = ::hasBluetoothPermission,
+            userDisconnect = userDisconnectFlag,
+            scope = mainScope
+        )
+    }
+
+    val carRegistration: CarRegistration by lazy {
+        CarRegistration(this, nameOf = { address -> realSession.source.getPairedDevices().find { it.address == address }?.name })
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        TripForegroundService.createChannel(this)
+        // The notification service runs exactly while a trip is active (it stops itself when the trip ends).
+        mainScope.launch {
+            tripSession.status.map { it !is TripStatus.Inactive }.distinctUntilChanged().collect { active ->
+                if (active) TripForegroundService.start(this@BimmerPulseApplication)
+            }
+        }
+        // Every trip status change goes to the session log, so a drive can be checked afterwards.
+        // The initial Inactive is skipped: it would create a log file on every process start.
+        mainScope.launch {
+            tripSession.status.drop(1).collect { sessionLogger.log(LogType.NOTE, "trip: $it") }
+        }
+    }
 
     val mockSession: ObdSession by lazy {
         ObdSession(
