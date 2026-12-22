@@ -65,6 +65,7 @@ fun SettingsScreen(
     val connectionState by viewModel.connectionState.collectAsState()
     val lastReceivedData by viewModel.lastReceivedData.collectAsState()
     val autoConnect by viewModel.autoConnectEnabled.collectAsState()
+    val keepScreenOn by viewModel.keepScreenOnEnabled.collectAsState()
     val lastAdapter by viewModel.lastAdapter.collectAsState()
     val retryTarget by viewModel.retryTarget.collectAsState()
     val context = LocalContext.current
@@ -144,6 +145,24 @@ fun SettingsScreen(
                         )
                     }
                     SettingsSwitch(checked = autoConnect, onCheckedChange = viewModel::setAutoConnect)
+                }
+            }
+
+            SettingsCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Keep screen on", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
+                        Text(
+                            text = "The screen stays on while the dashboard is shown",
+                            fontSize = 12.sp,
+                            color = Color.Gray
+                        )
+                    }
+                    SettingsSwitch(checked = keepScreenOn, onCheckedChange = viewModel::setKeepScreenOn)
                 }
             }
 

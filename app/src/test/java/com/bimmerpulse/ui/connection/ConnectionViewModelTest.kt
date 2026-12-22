@@ -1114,6 +1114,141 @@ class ConnectionViewModelTest {
         assertConnectedTo(saved, vm)
     }
 
+    // --- Keep screen on setting ---
+
+    @Test
+    fun keepScreenOn_isOffByDefault() {
+        assertFalse(viewModel.keepScreenOnEnabled.value)
+    }
+
+    @Test
+    fun keepScreenOn_nothingSaved_isOff() {
+        val vm = newViewModel(settings = FakeSettingsRepository())
+
+        assertFalse(vm.keepScreenOnEnabled.value)
+    }
+
+    @Test
+    fun keepScreenOn_savedAsOn_isExposed() {
+        val settings = FakeSettingsRepository(ConnectionSettings(isMockMode = true, keepScreenOn = true))
+
+        assertTrue(newViewModel(settings = settings).keepScreenOnEnabled.value)
+    }
+
+    @Test
+    fun keepScreenOn_savedSettingsArrivingLate_areExposedOnceTheyArrive() {
+        val settings = FakeSettingsRepository(ConnectionSettings(isMockMode = true, keepScreenOn = true), loaded = false)
+        val vm = newViewModel(settings = settings)
+        assertFalse(vm.keepScreenOnEnabled.value)
+
+        settings.load()
+
+        assertTrue(vm.keepScreenOnEnabled.value)
+    }
+
+    @Test
+    fun keepScreenOn_setting_changesTheValueAtOnce_andIsPersisted() {
+        val settings = FakeSettingsRepository()
+        val vm = newViewModel(settings = settings)
+
+        vm.setKeepScreenOn(true)
+        assertTrue(vm.keepScreenOnEnabled.value)
+        assertTrue(settings.stored.keepScreenOn)
+
+        vm.setKeepScreenOn(false)
+        assertFalse(vm.keepScreenOnEnabled.value)
+        assertFalse(settings.stored.keepScreenOn)
+    }
+
+    @Test
+    fun keepScreenOn_setting_changesTheValueEvenWhenSavedSettingsHaveNotArrived() {
+        val settings = FakeSettingsRepository(loaded = false)
+        val vm = newViewModel(settings = settings)
+
+        vm.setKeepScreenOn(true)
+
+        assertTrue(vm.keepScreenOnEnabled.value)
+        assertTrue(settings.stored.keepScreenOn)
+    }
+
+    @Test
+    fun keepScreenOn_choice_isSeenByAViewModelCreatedLater() {
+        val settings = FakeSettingsRepository()
+        newViewModel(settings = settings).setKeepScreenOn(true)
+
+        assertTrue(newViewModel(settings = settings).keepScreenOnEnabled.value)
+    }
+
+    @Test
+    fun keepScreenOn_savingIt_doesNotChangeTheOtherSavedSettings() {
+        val settings = realModeSettings(autoConnect = false)
+        val vm = realModeViewModel(settings)
+
+        vm.setKeepScreenOn(true)
+
+        assertFalse(settings.stored.isMockMode)
+        assertFalse(settings.stored.autoConnect)
+        assertEquals(saved, settings.stored.lastAdapter)
+    }
+
+    @Test
+    fun keepScreenOn_switchingMockMode_doesNotChangeIt() {
+        val settings = FakeSettingsRepository()
+        val vm = newViewModel(settings = settings)
+        vm.setKeepScreenOn(true)
+
+        vm.toggleMockMode(false)
+        assertTrue(vm.keepScreenOnEnabled.value)
+        vm.toggleMockMode(true)
+        assertTrue(vm.keepScreenOnEnabled.value)
+        assertTrue(settings.stored.keepScreenOn)
+    }
+
+    @Test
+    fun keepScreenOn_switchingMockMode_doesNotTurnItOn() {
+        val vm = newViewModel(settings = FakeSettingsRepository())
+
+        vm.toggleMockMode(false)
+        vm.toggleMockMode(true)
+
+        assertFalse(vm.keepScreenOnEnabled.value)
+    }
+
+    @Test
+    fun keepScreenOn_connectingAndDisconnecting_doesNotChangeIt() {
+        val settings = FakeSettingsRepository()
+        val vm = newViewModel(settings = settings)
+        vm.setKeepScreenOn(true)
+
+        vm.connectDevice(mock.devices.first())
+        assertTrue(vm.keepScreenOnEnabled.value)
+        vm.disconnect()
+        assertTrue(vm.keepScreenOnEnabled.value)
+        assertTrue(settings.stored.keepScreenOn)
+    }
+
+    @Test
+    fun keepScreenOn_connectingAndDisconnecting_doesNotTurnItOn() {
+        val vm = newViewModel(settings = FakeSettingsRepository())
+
+        vm.connectDevice(mock.devices.first())
+        vm.disconnect()
+
+        assertFalse(vm.keepScreenOnEnabled.value)
+    }
+
+    @Test
+    fun keepScreenOn_otherSettingsChanges_doNotChangeIt() {
+        val settings = FakeSettingsRepository()
+        val vm = newViewModel(settings = settings)
+        vm.setKeepScreenOn(true)
+
+        vm.setAutoConnect(false)
+
+        assertTrue(vm.keepScreenOnEnabled.value)
+        assertTrue(settings.stored.keepScreenOn)
+    }
+
     private class FakeSettingsRepository(
         initial: ConnectionSettings = ConnectionSettings(isMockMode = true),
         loaded: Boolean = true
@@ -1133,6 +1268,8 @@ class ConnectionViewModelTest {
         override suspend fun setMockMode(isMock: Boolean) = write { it.copy(isMockMode = isMock) }
 
         override suspend fun setAutoConnect(enabled: Boolean) = write { it.copy(autoConnect = enabled) }
+
+        override suspend fun setKeepScreenOn(enabled: Boolean) = write { it.copy(keepScreenOn = enabled) }
 
         override suspend fun setLastAdapter(device: BluetoothDeviceModel) = write { it.copy(lastAdapter = device) }
 

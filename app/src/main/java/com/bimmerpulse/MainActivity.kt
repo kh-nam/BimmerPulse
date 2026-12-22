@@ -23,6 +23,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.bimmerpulse.data.repository.VehicleRepositoryImpl
 import com.bimmerpulse.domain.model.ObdCommand
 import com.bimmerpulse.domain.usecase.ObserveVehicleMetricsUseCase
+import com.bimmerpulse.ui.common.KeepScreenOnEffect
 import com.bimmerpulse.ui.connection.AdapterPickerScreen
 import com.bimmerpulse.ui.connection.ConnectionViewModel
 import com.bimmerpulse.ui.dashboard.DashboardEditorScreen
@@ -119,20 +120,24 @@ class MainActivity : ComponentActivity() {
             var pickerFromSettings by rememberSaveable { mutableStateOf(false) }
             when (screen) {
                 // Back on the dashboard is left to the system: it is the start screen.
-                Screen.DASHBOARD -> DashboardScreen(
-                    viewModel = dashboardViewModel,
-                    connectionViewModel = connectionViewModel,
-                    onEditLayout = { screen = Screen.DASHBOARD_EDITOR },
-                    onOpenSettings = {
-                        // Leaving on purpose: free the adapter at once (no grace period) for diagnostics.
-                        dashboardViewModel.stop(immediately = true)
-                        screen = Screen.SETTINGS
-                    },
-                    onOpenAdapterPicker = {
-                        pickerFromSettings = false
-                        screen = Screen.ADAPTER_PICKER
-                    }
-                )
+                Screen.DASHBOARD -> {
+                    val keepScreenOn by connectionViewModel.keepScreenOnEnabled.collectAsState()
+                    KeepScreenOnEffect(keepScreenOn)
+                    DashboardScreen(
+                        viewModel = dashboardViewModel,
+                        connectionViewModel = connectionViewModel,
+                        onEditLayout = { screen = Screen.DASHBOARD_EDITOR },
+                        onOpenSettings = {
+                            // Leaving on purpose: free the adapter at once (no grace period) for diagnostics.
+                            dashboardViewModel.stop(immediately = true)
+                            screen = Screen.SETTINGS
+                        },
+                        onOpenAdapterPicker = {
+                            pickerFromSettings = false
+                            screen = Screen.ADAPTER_PICKER
+                        }
+                    )
+                }
                 Screen.DASHBOARD_EDITOR -> {
                     // Keeps polling meanwhile, so edits show on the dashboard at once (no new adapter reset).
                     val isMockMode by connectionViewModel.isMockMode.collectAsState()

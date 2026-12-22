@@ -56,6 +56,65 @@ class DataStoreConnectionSettingsRepositoryTest {
     }
 
     @Test
+    fun keep_screen_on_is_off_when_nothing_is_saved() = runTest {
+        assertEquals(false, repository(backgroundScope).settings.first().keepScreenOn)
+    }
+
+    @Test
+    fun the_keep_screen_on_choice_is_read_back() = runTest {
+        val repo = repository(backgroundScope)
+
+        repo.setKeepScreenOn(true)
+        assertEquals(true, repo.settings.first().keepScreenOn)
+
+        repo.setKeepScreenOn(false)
+        assertEquals(false, repo.settings.first().keepScreenOn)
+    }
+
+    @Test
+    fun setting_keep_screen_on_leaves_the_other_settings_alone() = runTest {
+        val repo = repository(backgroundScope)
+        repo.setMockMode(true)
+        repo.setAutoConnect(false)
+        repo.setLastAdapter(adapter)
+
+        repo.setKeepScreenOn(true)
+
+        assertEquals(
+            ConnectionSettings(isMockMode = true, autoConnect = false, keepScreenOn = true, lastAdapter = adapter),
+            repo.settings.first()
+        )
+    }
+
+    @Test
+    fun setting_the_other_settings_leaves_keep_screen_on_alone() = runTest {
+        val repo = repository(backgroundScope)
+        repo.setKeepScreenOn(true)
+
+        repo.setMockMode(true)
+        repo.setAutoConnect(false)
+        repo.setLastAdapter(adapter)
+
+        assertEquals(true, repo.settings.first().keepScreenOn)
+    }
+
+    @Test
+    fun keep_screen_on_survives_a_restart() = runTest {
+        val file = File(tmp.root, "keep_screen_on.preferences_pb")
+        val firstRun = Job()
+        repository(CoroutineScope(Dispatchers.IO + firstRun), file).apply {
+            setKeepScreenOn(true)
+            setAutoConnect(false)
+        }
+        firstRun.cancelAndJoin()
+
+        val settings = repository(backgroundScope, file).settings.first()
+
+        assertEquals(true, settings.keepScreenOn)
+        assertEquals(false, settings.autoConnect)
+    }
+
+    @Test
     fun the_last_adapter_is_read_back_and_replaced_by_the_next_one() = runTest {
         val repo = repository(backgroundScope)
 

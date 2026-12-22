@@ -333,6 +333,11 @@
 - \"Change OBD adapter\"는 이제 칩 메뉴에서만 누를 수 있음.
 - 테스트: 요구사항만 받은 별도 에이전트가 `ConnectionActionsTest`의 배너 테스트(req6/req7)를 새 요구사항에 맞춰 다시 작성(6건). 구현 전 3건이 의도한 이유로 실패하는 것 확인 후 구현. 단위 테스트 376건 통과. **에뮬레이터/실차 확인 전.**
 
+### 3-16. 대시보드 화면 켜짐 유지 설정 (2026-12-22)
+- **설정**: Settings의 "Keep screen on" 스위치(기본 꺼짐). `ConnectionSettings.keepScreenOn`, DataStore 키 `keep_screen_on`(Mock/Auto connect와 같은 `settings` 파일), `ConnectionViewModel.keepScreenOnEnabled` / `setKeepScreenOn()`.
+- **적용** (`ui/common/KeepScreenOn.kt`의 `KeepScreenOnEffect`): 대시보드 화면에서만 `View.keepScreenOn`을 설정에 따라 켠다. Settings, OBD adapter 선택, 대시보드 편집, 진단 화면으로 가거나 앱이 백그라운드로 가면 해제.
+- 테스트: 요구사항만 받은 별도 에이전트가 저장소 5건, ViewModel 13건 추가(구현 전 12건이 의도한 이유로 실패하는 것 확인). 단위 테스트 394건 통과. 에뮬레이터에서 `dumpsys power`의 WindowManager 웨이크락으로 확인: 켜면 대시보드에서만 잡히고 Settings/선택 화면/홈에서는 없음, 끄면 없음, 앱 재시작 후에도 설정 유지. **화면 적용(웨이크락)은 자동 테스트 없음.**
+
 ---
 
 ## 4. 현재 소스코드 구조
@@ -354,7 +359,7 @@ app/src/main/java/com/bimmerpulse/
  │    ├── settings/                 # DataStoreDashboardLayoutRepository, DataStoreConnectionSettingsRepository
  │    └── logging/                  # ObdSessionLogger, LogArchiver
  └── ui/
-      ├── common/                   # SessionMessages(세션 사용 중 안내)
+      ├── common/                   # SessionMessages(세션 사용 중 안내), KeepScreenOn(화면 켜짐 유지)
       ├── connection/               # AdapterPickerScreen, ConnectionViewModel, UserDisconnectFlag
       ├── settings/                 # SettingsScreen
       ├── dashboard/                # DashboardScreen, DashboardViewModel, ConnectionActions, Gauges(ArcGauge/ValueTile), GaugeSpecs, DashboardEditorScreen/ViewModel

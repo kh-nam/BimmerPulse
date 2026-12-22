@@ -8,5 +8,6 @@ interface ConnectionSettingsRepository {
     val settings: Flow<ConnectionSettings>
     suspend fun setMockMode(isMock: Boolean)
     suspend fun setAutoConnect(enabled: Boolean)
+    suspend fun setKeepScreenOn(enabled: Boolean)
     suspend fun setLastAdapter(device: BluetoothDeviceModel)
 }
