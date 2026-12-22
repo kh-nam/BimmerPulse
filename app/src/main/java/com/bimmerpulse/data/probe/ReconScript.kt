@@ -139,11 +139,11 @@ object ReconScript {
         listOf("ATH1", "ATSH6F1", "ATCEA$address", "ATCRA6$address", ADAPTIVE_TIMING_OFF, LONG_TIMEOUT_COMMAND)
 
     fun steps(): List<ReconStep> = buildList {
-        add(ReconStep("Adapter init", AdapterInit.COMMANDS))
-        add(ReconStep("Adapter info", listOf("ATI", "ATDP", "ATDPN", "ATRV")))
+        add(ReconStep("OBD adapter init", AdapterInit.COMMANDS))
+        add(ReconStep("OBD adapter info", listOf("ATI", "ATDP", "ATDPN", "ATRV")))
         add(
             ReconStep(
-                "Adapter capability check",
+                "OBD adapter capability check",
                 ADAPTER_CAPABILITY_COMMANDS + ADDRESSING_RESTORE,
                 labels = ADAPTER_CAPABILITY_LABELS
             )
@@ -200,7 +200,7 @@ object ReconScript {
         )
         add(ReconStep("Standard PID cross-check for the DIDs", CROSS_CHECK_COMMANDS))
 
-        add(ReconStep("Restore adapter", AdapterInit.COMMANDS))
+        add(ReconStep("Restore OBD adapter", AdapterInit.COMMANDS))
     }
 
     val totalCommands: Int get() = steps().sumOf { it.commands.size * it.repeat }

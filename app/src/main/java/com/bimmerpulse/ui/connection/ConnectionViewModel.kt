@@ -75,6 +75,14 @@ class ConnectionViewModel(
     /** The last real adapter that was connected successfully; auto connect goes to it. */
     val lastAdapter: StateFlow<BluetoothDeviceModel?> = _lastAdapter.asStateFlow()
 
+    private val _retryTarget = MutableStateFlow<BluetoothDeviceModel?>(null)
+    /**
+     * What Connect/Retry on the dashboard goes to: the last device connected successfully in the current mode.
+     * In real mode that is [lastAdapter]; a mock device is only remembered while this ViewModel lives.
+     */
+    val retryTarget: StateFlow<BluetoothDeviceModel?> = _retryTarget.asStateFlow()
+    private var lastMockDevice: BluetoothDeviceModel? = null
+
     private var stateJob: Job? = null
 
     /** The connection attempt in progress (by hand or automatic), and its target. */
@@ -140,6 +148,7 @@ class ConnectionViewModel(
             stateJob?.cancel()
             switchSource(saved.isMockMode)
         }
+        updateRetryTarget()
         settingsLoaded = true
         if (autoConnectPending) {
             autoConnectPending = false
@@ -151,8 +160,13 @@ class ConnectionViewModel(
         _isMockMode.value = isMock
         _connectionState.value = ConnectionState.Disconnected
         _lastReceivedData.value = ""
+        updateRetryTarget()
         observeCurrentDataSource()
         refreshDevices()
+    }
+
+    private fun updateRetryTarget() {
+        _retryTarget.value = if (_isMockMode.value) lastMockDevice else _lastAdapter.value
     }
 
     private fun requestAutoConnect() {
@@ -177,11 +191,15 @@ class ConnectionViewModel(
                 val link = source.connectionState.first()
                 if (link is ConnectionState.Connected || link is ConnectionState.Connecting) return@launch
             }
-            if (source.connect(device) && !isMock) {
+            if (!source.connect(device)) return@launch
+            if (isMock) {
+                lastMockDevice = device
+            } else {
                 _lastAdapter.value = device
                 if (!automatic) userDisconnect.isSet = false
                 viewModelScope.launch { settingsRepository.setLastAdapter(device) }
             }
+            updateRetryTarget()
         }
     }
 
@@ -210,6 +228,11 @@ class ConnectionViewModel(
         }
         connectJob?.cancel()
         connect(device, automatic = false)
+    }
+
+    /** Connect/Retry on the dashboard: a connection by hand to [retryTarget]. */
+    fun retry() {
+        connectDevice(_retryTarget.value ?: return)
     }
 
     /** The user pressed Disconnect (also cancels an attempt). On a real adapter this blocks auto connect. */

@@ -131,7 +131,7 @@ class ReconScriptTest {
 
     @Test
     fun the_adapter_is_identified_and_its_bmw_addressing_support_is_checked_before_any_probe() {
-        val index = steps.indexOfFirst { it.title == "Adapter capability check" }
+        val index = steps.indexOfFirst { it.title == "OBD adapter capability check" }
         val firstProbe = steps.indexOfFirst { it.title.startsWith("ECU address probe") }
         assertTrue(index in 0 until firstProbe)
         val step = steps[index]

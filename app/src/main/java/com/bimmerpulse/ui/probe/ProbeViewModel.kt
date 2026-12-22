@@ -148,7 +148,7 @@ class ProbeViewModel(
             // "send failed") and flooded the log. Refuse up front instead.
             if (!isConnected()) {
                 _uiState.update {
-                    it.copy(isRecon = false, reconStatus = "", message = "Not connected to the adapter. Connect first, then start the recon.")
+                    it.copy(isRecon = false, reconStatus = "", message = "Not connected to the OBD adapter. Connect first, then start the recon.")
                 }
                 return@launch
             }
@@ -166,7 +166,7 @@ class ProbeViewModel(
                         }
                     }
                     val result = if (summary.aborted) {
-                        "Aborted: the adapter stopped responding. ${summary.describe()} The log still helps - share it."
+                        "Aborted: the OBD adapter stopped responding. ${summary.describe()} The log still helps - share it."
                     } else {
                         "Done. ${summary.describe()} Now tap 'Share all logs'."
                     }
@@ -221,7 +221,7 @@ class ProbeViewModel(
                     }
                     note("SCAN end outcome=${result.outcome} scanned=${result.scanned} found=${result.found.map { it.did }}")
                     if (result.outcome == DidScanOutcome.ADAPTER_UNRESPONSIVE) {
-                        _uiState.update { it.copy(message = "Adapter stopped responding - scan aborted.") }
+                        _uiState.update { it.copy(message = "OBD adapter stopped responding - scan aborted.") }
                     }
                 } catch (e: CancellationException) {
                     logger.log(LogType.NOTE, "SCAN stopped by user")

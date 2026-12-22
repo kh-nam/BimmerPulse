@@ -168,7 +168,7 @@ class RealBluetoothDataSourceImplTest {
         transport.lastLink().input.close() // remote end-of-stream
 
         val state = withTimeout(2_000) { src.connectionState.first { it is ConnectionState.Error } }
-        assertEquals(ConnectionState.Error("Adapter closed the connection"), state)
+        assertEquals(ConnectionState.Error("OBD adapter closed the connection"), state)
     }
 
     @Test

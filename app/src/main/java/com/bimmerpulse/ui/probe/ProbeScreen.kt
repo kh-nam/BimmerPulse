@@ -94,7 +94,7 @@ fun ProbeScreen(viewModel: ProbeViewModel, onBack: () -> Unit) {
             Section("Auto recon (recommended)") {
                 Text(
                     "Park with the engine running and tap Start. The app sends a fixed set of read-only " +
-                        "commands by itself (adapter info, supported PIDs, standard sensors, response speed, " +
+                        "commands by itself (OBD adapter info, supported PIDs, standard sensors, response speed, " +
                         "BMW ECU probes) and records every reply in the log. Takes about 1-3 minutes. " +
                         "Then tap 'Share all logs' and send it to me. Stay in the car and do not lock it " +
                         "or use the key fob while it runs (a public report says the alarm can trigger " +
@@ -243,7 +243,7 @@ fun ProbeScreen(viewModel: ProbeViewModel, onBack: () -> Unit) {
             Section("Manual command (advanced)") {
                 Text(
                     "Not needed for auto recon. Only read-only commands are accepted: 01xx (standard PID), " +
-                        "22xxxx (BMW/UDS data), and a few AT adapter commands.",
+                        "22xxxx (BMW/UDS data), and a few AT commands for the OBD adapter.",
                     color = Color.Gray,
                     fontSize = 12.sp
                 )
@@ -271,7 +271,7 @@ fun ProbeScreen(viewModel: ProbeViewModel, onBack: () -> Unit) {
                         colors = ButtonDefaults.buttonColors(containerColor = BmwBlue)
                     ) { Text("Send") }
                     OutlinedButton(onClick = { viewModel.runInit() }, enabled = idle) {
-                        Text("Init adapter")
+                        Text("Init OBD adapter")
                     }
                     OutlinedButton(onClick = { viewModel.readSupportedPids() }, enabled = idle) {
                         Text("Supported PIDs")

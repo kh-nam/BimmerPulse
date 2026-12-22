@@ -1,5 +1,6 @@
 package com.bimmerpulse.ui.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -16,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -36,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -52,12 +55,18 @@ private val BmwBlue = Color(0xFF0066B1)
 /** Everything that is not needed while driving: mode, diagnostics, the test console and the app version. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(viewModel: ConnectionViewModel, onBack: () -> Unit, onOpenDiagnostics: () -> Unit) {
+fun SettingsScreen(
+    viewModel: ConnectionViewModel,
+    onBack: () -> Unit,
+    onOpenAdapterPicker: () -> Unit,
+    onOpenDiagnostics: () -> Unit
+) {
     val isMockMode by viewModel.isMockMode.collectAsState()
     val connectionState by viewModel.connectionState.collectAsState()
     val lastReceivedData by viewModel.lastReceivedData.collectAsState()
     val autoConnect by viewModel.autoConnectEnabled.collectAsState()
     val lastAdapter by viewModel.lastAdapter.collectAsState()
+    val retryTarget by viewModel.retryTarget.collectAsState()
     val context = LocalContext.current
     val version = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
@@ -94,12 +103,28 @@ fun SettingsScreen(viewModel: ConnectionViewModel, onBack: () -> Unit, onOpenDia
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Mock simulator mode", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
                         Text(
-                            text = if (isMockMode) "Indoor testing without a car" else "Using a real ELM327/OBDLink adapter",
+                            text = if (isMockMode) "Indoor testing without a car" else "Using a real OBD adapter (ELM327/OBDLink)",
                             fontSize = 12.sp,
                             color = Color.Gray
                         )
                     }
                     SettingsSwitch(checked = isMockMode, onCheckedChange = viewModel::toggleMockMode)
+                }
+            }
+
+            SettingsCard(onClick = onOpenAdapterPicker) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("OBD adapter", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
+                        Text(
+                            text = (connectionState as? ConnectionState.Connected)?.deviceName
+                                ?: retryTarget?.name
+                                ?: "Not set",
+                            fontSize = 12.sp,
+                            color = Color.Gray
+                        )
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Color.White)
                 }
             }
 
@@ -112,8 +137,8 @@ fun SettingsScreen(viewModel: ConnectionViewModel, onBack: () -> Unit, onOpenDia
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Auto connect", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
                         Text(
-                            text = lastAdapter?.let { "Last adapter: ${it.name}" }
-                                ?: "Connects to the last adapter you used",
+                            text = lastAdapter?.let { "Last OBD adapter: ${it.name}" }
+                                ?: "Connects to the last OBD adapter you used",
                             fontSize = 12.sp,
                             color = Color.Gray
                         )
@@ -130,7 +155,7 @@ fun SettingsScreen(viewModel: ConnectionViewModel, onBack: () -> Unit, onOpenDia
                 val connected = connectionState is ConnectionState.Connected
                 Text("OBD Test Console", fontWeight = FontWeight.Bold, color = Color.White)
                 if (!connected) {
-                    Text("Connect an adapter on the dashboard first.", fontSize = 12.sp, color = Color.Gray)
+                    Text("Connect an OBD adapter first.", fontSize = 12.sp, color = Color.Gray)
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -177,11 +202,14 @@ private fun SettingsSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit)
 }
 
 @Composable
-private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
+private fun SettingsCard(onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
     Card(
         colors = CardDefaults.cardColors(containerColor = CardBackground),
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
+        shape = shape,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clip(shape).clickable(onClick = onClick) else Modifier)
     ) {
         Column(modifier = Modifier.padding(16.dp), content = content)
     }

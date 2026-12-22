@@ -125,7 +125,7 @@ class RealBluetoothDataSourceImpl(
 
     private companion object {
         const val ADAPTER_BUSY_HINT =
-            "The adapter may be in use by another app (e.g. Torque). Close it, then reconnect."
+            "The OBD adapter may be in use by another app (e.g. Torque). Close it, then reconnect."
     }
 
     private fun isCurrent(gen: Int): Boolean = synchronized(lock) { gen == generation.get() }
@@ -166,7 +166,7 @@ class RealBluetoothDataSourceImpl(
                 while (isActive) {
                     val bytesRead = input.read(buffer)
                     if (bytesRead < 0) {
-                        failIfCurrent(gen, "Adapter closed the connection")
+                        failIfCurrent(gen, "OBD adapter closed the connection")
                         break
                     }
                     // A response is complete only at the '>' prompt and may span several chunks.

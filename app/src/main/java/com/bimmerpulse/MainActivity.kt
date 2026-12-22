@@ -23,6 +23,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.bimmerpulse.data.repository.VehicleRepositoryImpl
 import com.bimmerpulse.domain.model.ObdCommand
 import com.bimmerpulse.domain.usecase.ObserveVehicleMetricsUseCase
+import com.bimmerpulse.ui.connection.AdapterPickerScreen
 import com.bimmerpulse.ui.connection.ConnectionViewModel
 import com.bimmerpulse.ui.dashboard.DashboardEditorScreen
 import com.bimmerpulse.ui.dashboard.DashboardEditorViewModel
@@ -33,7 +34,7 @@ import com.bimmerpulse.ui.probe.ProbeScreen
 import com.bimmerpulse.ui.probe.ProbeViewModel
 import com.bimmerpulse.ui.settings.SettingsScreen
 
-private enum class Screen { DASHBOARD, DASHBOARD_EDITOR, SETTINGS, PROBE }
+private enum class Screen { DASHBOARD, DASHBOARD_EDITOR, SETTINGS, ADAPTER_PICKER, PROBE }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -114,6 +115,8 @@ class MainActivity : ComponentActivity() {
             }
 
             var screen by rememberSaveable { mutableStateOf(Screen.DASHBOARD) }
+            // Where the OBD adapter picker was opened from, so Back returns there.
+            var pickerFromSettings by rememberSaveable { mutableStateOf(false) }
             when (screen) {
                 // Back on the dashboard is left to the system: it is the start screen.
                 Screen.DASHBOARD -> DashboardScreen(
@@ -124,6 +127,10 @@ class MainActivity : ComponentActivity() {
                         // Leaving on purpose: free the adapter at once (no grace period) for diagnostics.
                         dashboardViewModel.stop(immediately = true)
                         screen = Screen.SETTINGS
+                    },
+                    onOpenAdapterPicker = {
+                        pickerFromSettings = false
+                        screen = Screen.ADAPTER_PICKER
                     }
                 )
                 Screen.DASHBOARD_EDITOR -> {
@@ -138,7 +145,25 @@ class MainActivity : ComponentActivity() {
                     SettingsScreen(
                         viewModel = connectionViewModel,
                         onBack = { screen = Screen.DASHBOARD },
+                        onOpenAdapterPicker = {
+                            pickerFromSettings = true
+                            screen = Screen.ADAPTER_PICKER
+                        },
                         onOpenDiagnostics = { screen = Screen.PROBE }
+                    )
+                }
+                Screen.ADAPTER_PICKER -> {
+                    // Opened over the dashboard, polling goes on: stopping it would cut a reconnect in progress.
+                    if (!pickerFromSettings) {
+                        val isMockMode by connectionViewModel.isMockMode.collectAsState()
+                        PollWhileVisible(dashboardViewModel, sessionKey = isMockMode)
+                    }
+                    val goBack = { screen = if (pickerFromSettings) Screen.SETTINGS else Screen.DASHBOARD }
+                    BackHandler(onBack = goBack)
+                    AdapterPickerScreen(
+                        viewModel = connectionViewModel,
+                        onBack = goBack,
+                        onConnected = { screen = Screen.DASHBOARD }
                     )
                 }
                 Screen.PROBE -> {

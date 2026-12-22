@@ -849,6 +849,271 @@ class ConnectionViewModelTest {
         assertEquals(1, real.connectCalls)
     }
 
+    // --- Retry, requirement 8: the retry target ---
+
+    private fun assertTarget(device: BluetoothDeviceModel, vm: ConnectionViewModel) {
+        val target = vm.retryTarget.value
+        assertTrue("expected retry target ${device.address}, was $target", target != null)
+        assertEquals(device.address, target!!.address)
+    }
+
+    private val mockDevice get() = mock.devices.first()
+
+    @Test
+    fun retryReq8_realMode_targetIsTheSavedAdapter() {
+        val vm = realModeViewModel(realModeSettings(autoConnect = false))
+
+        assertTarget(saved, vm)
+    }
+
+    @Test
+    fun retryReq8_realMode_savedAdapterLoadedLate_becomesTheTarget() {
+        val settings = realModeSettings(autoConnect = false, loaded = false)
+        val vm = realModeViewModel(settings)
+
+        settings.load()
+
+        assertTarget(saved, vm)
+    }
+
+    @Test
+    fun retryReq8_realMode_nothingSaved_noTarget() {
+        val vm = realModeViewModel(realModeSettings(lastAdapter = null))
+
+        assertNull(vm.retryTarget.value)
+    }
+
+    @Test
+    fun retryReq8_realMode_firstSuccessfulConnection_becomesTheTarget() {
+        val vm = realModeViewModel(realModeSettings(lastAdapter = null))
+
+        vm.connectDevice(saved)
+
+        assertTarget(saved, vm)
+    }
+
+    @Test
+    fun retryReq8_realMode_successWithAnotherAdapter_replacesTheTarget() {
+        val vm = realModeViewModel()
+        real.holdConnect = true
+
+        vm.connectDevice(other)
+        assertTarget(saved, vm) // not before the attempt succeeds
+        real.finishConnect(success = true)
+
+        assertTarget(other, vm)
+    }
+
+    @Test
+    fun retryReq8_failedAttempt_doesNotChangeTheTarget() {
+        val vm = realModeViewModel()
+        real.connectFails = true
+
+        vm.connectDevice(other)
+
+        assertTarget(saved, vm)
+    }
+
+    @Test
+    fun retryReq8_mockMode_noTargetUntilAMockDeviceConnects_andItIsNeverSaved() {
+        val settings = FakeSettingsRepository(ConnectionSettings(isMockMode = true, lastAdapter = saved))
+        val vm = newViewModel(settings = settings)
+        assertNull("the saved real adapter is not the mock mode target", vm.retryTarget.value)
+
+        vm.connectDevice(mockDevice)
+
+        assertTarget(mockDevice, vm)
+        assertEquals(saved, settings.stored.lastAdapter)
+    }
+
+    @Test
+    fun retryReq8_mockMode_failedAttempt_leavesNoTarget() {
+        mock.connectFails = true
+
+        viewModel.connectDevice(mockDevice)
+
+        assertNull(viewModel.retryTarget.value)
+    }
+
+    @Test
+    fun retryReq8_switchingModes_switchesTheTarget() {
+        real.devices = listOf(saved, other)
+        val settings = FakeSettingsRepository(ConnectionSettings(isMockMode = true, autoConnect = false, lastAdapter = saved))
+        val vm = newViewModel(settings = settings)
+        assertNull(vm.retryTarget.value)
+
+        vm.toggleMockMode(false)
+        assertTarget(saved, vm)
+
+        vm.toggleMockMode(true)
+        assertNull("no mock device connected yet in this run", vm.retryTarget.value)
+        vm.connectDevice(mockDevice)
+        assertTarget(mockDevice, vm)
+
+        vm.toggleMockMode(false)
+        assertTarget(saved, vm)
+
+        vm.toggleMockMode(true)
+        assertTarget(mockDevice, vm)
+        assertEquals(saved, settings.stored.lastAdapter)
+    }
+
+    // --- Retry, requirement 9: retry() is a manual connection to the target ---
+
+    @Test
+    fun retryReq9_connectsToTheTargetOnce() {
+        val vm = realModeViewModel(realModeSettings(autoConnect = false))
+
+        vm.retry()
+
+        assertEquals(listOf(saved), real.attempts)
+        assertEquals(0, mock.connectCalls)
+        assertConnectedTo(saved, vm)
+    }
+
+    @Test
+    fun retryReq9_afterAnError_triesTheTargetAgain() {
+        val vm = realModeViewModel()
+        real.connectFails = true
+        vm.onForeground()
+        assertState(ConnectionState.Error::class.java, vm)
+
+        real.connectFails = false
+        vm.retry()
+
+        assertEquals(listOf(saved, saved), real.attempts)
+        assertConnectedTo(saved, vm)
+    }
+
+    @Test
+    fun retryReq9_goesToTheLastSuccessfulAdapter_notTheLastAttempted() {
+        val vm = realModeViewModel(realModeSettings(autoConnect = false))
+        real.connectFails = true
+        vm.connectDevice(other)
+
+        real.connectFails = false
+        vm.retry()
+
+        assertEquals(listOf(other, saved), real.attempts)
+        assertConnectedTo(saved, vm)
+    }
+
+    @Test
+    fun retryReq9_afterSwitchingToAnotherAdapter_retriesThatOne() {
+        val vm = realModeViewModel(realModeSettings(autoConnect = false))
+        vm.connectDevice(other)
+        vm.disconnect()
+
+        vm.retry()
+
+        assertEquals(listOf(other, other), real.attempts)
+        assertConnectedTo(other, vm)
+    }
+
+    @Test
+    fun retryReq9_mockMode_reconnectsTheMockDevice() {
+        viewModel.connectDevice(mockDevice)
+        viewModel.disconnect()
+
+        viewModel.retry()
+
+        assertEquals(listOf(mockDevice, mockDevice), mock.attempts)
+        assertEquals(0, real.connectCalls)
+        assertConnectedTo(mockDevice, viewModel)
+    }
+
+    @Test
+    fun retryReq9_noTarget_doesNothing() {
+        viewModel.retry() // mock mode, nothing connected in this run
+
+        assertEquals(0, mock.connectCalls)
+        assertEquals(0, real.connectCalls)
+        assertState(ConnectionState.Disconnected::class.java, viewModel)
+
+        val vm = realModeViewModel(realModeSettings(lastAdapter = null))
+        vm.retry()
+
+        assertEquals(0, mock.connectCalls)
+        assertEquals(0, real.connectCalls)
+        assertState(ConnectionState.Disconnected::class.java, vm)
+    }
+
+    @Test
+    fun retryReq9_success_liftsTheBlockLeftByDisconnect() {
+        val vm = realModeViewModel()
+        vm.onForeground()
+        vm.disconnect()
+
+        vm.retry()
+        assertConnectedTo(saved, vm)
+        real.state.value = ConnectionState.Error("Link lost")
+        vm.leaveAndReturn()
+
+        assertEquals(3, real.connectCalls) // launch, retry, return
+    }
+
+    @Test
+    fun retryReq9_failure_isShownAsErrorAndNotRepeated() {
+        val vm = realModeViewModel(realModeSettings(autoConnect = false))
+        real.connectFails = true
+
+        vm.retry()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(1, real.connectCalls)
+        assertState(ConnectionState.Error::class.java, vm)
+    }
+
+    @Test
+    fun retryReq9_failure_doesNotLiftTheBlockLeftByDisconnect() {
+        val vm = realModeViewModel()
+        vm.onForeground()
+        vm.disconnect()
+
+        real.connectFails = true
+        vm.retry()
+        vm.leaveAndReturn()
+
+        assertEquals(2, real.connectCalls) // launch, retry
+    }
+
+    @Test
+    fun retryReq9_whileAutoConnectingToTheTarget_doesNotStartASecondAttempt() {
+        val vm = realModeViewModel()
+        real.holdConnect = true
+        vm.onForeground()
+        assertEquals(1, real.connectCalls)
+
+        vm.retry()
+
+        assertEquals(1, real.connectCalls)
+        assertState(ConnectionState.Connecting::class.java, vm)
+    }
+
+    @Test
+    fun retryReq9_whileAManualAttemptToTheTargetRuns_doesNotStartASecondAttempt() {
+        val vm = realModeViewModel(realModeSettings(autoConnect = false))
+        real.holdConnect = true
+        vm.connectDevice(saved)
+
+        vm.retry()
+
+        assertEquals(1, real.connectCalls)
+    }
+
+    @Test
+    fun retryReq9_pressedTwice_startsOneAttempt() {
+        val vm = realModeViewModel(realModeSettings(autoConnect = false))
+        real.holdConnect = true
+
+        vm.retry()
+        vm.retry()
+
+        assertEquals(1, real.connectCalls)
+        real.finishConnect(success = true)
+        assertConnectedTo(saved, vm)
+    }
+
     private class FakeSettingsRepository(
         initial: ConnectionSettings = ConnectionSettings(isMockMode = true),
         loaded: Boolean = true

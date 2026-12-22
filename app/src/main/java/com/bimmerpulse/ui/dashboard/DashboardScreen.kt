@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.MoreVert
+import com.bimmerpulse.domain.model.BluetoothDeviceModel
 import com.bimmerpulse.domain.model.GaugeStyle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -44,7 +47,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,7 +67,6 @@ import com.bimmerpulse.domain.model.DashboardAlert
 import com.bimmerpulse.domain.model.DashboardAlerts
 import com.bimmerpulse.domain.model.SensorMetrics
 import com.bimmerpulse.domain.model.StopReason
-import com.bimmerpulse.ui.connection.AdapterSheet
 import com.bimmerpulse.ui.connection.ConnectionViewModel
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -86,37 +87,38 @@ fun PollWhileVisible(viewModel: DashboardViewModel, sessionKey: Any? = null) {
 
 /**
  * Live dashboard, the main screen. Polls while this screen (or the layout editor) is visible and an adapter is
- * connected; the adapter is picked in a sheet on top. Callers that open a screen which needs the adapter should
- * stop the poll right away (`viewModel.stop(immediately = true)`).
+ * connected. Disconnect and Retry are here; another OBD adapter is picked on its own screen. Callers that open a
+ * screen which needs the adapter should stop the poll right away (`viewModel.stop(immediately = true)`).
  */
 @Composable
 fun DashboardScreen(
     viewModel: DashboardViewModel,
     connectionViewModel: ConnectionViewModel,
     onEditLayout: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenAdapterPicker: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val connection by connectionViewModel.connectionState.collectAsState()
     val isMockMode by connectionViewModel.isMockMode.collectAsState()
-    var showAdapterSheet by rememberSaveable { mutableStateOf(false) }
+    val retryTarget by connectionViewModel.retryTarget.collectAsState()
     PollWhileVisible(viewModel, sessionKey = isMockMode)
     DashboardContent(
         state = state,
         connection = connection,
         isMockMode = isMockMode,
         onRetry = viewModel::start,
-        onSelectAdapter = { showAdapterSheet = true },
+        retryTarget = retryTarget,
+        onConnectionAction = { action ->
+            when (action) {
+                ConnectionAction.CONNECT, ConnectionAction.RETRY -> connectionViewModel.retry()
+                ConnectionAction.DISCONNECT, ConnectionAction.CANCEL -> connectionViewModel.disconnect()
+                ConnectionAction.CHANGE_ADAPTER, ConnectionAction.CHOOSE_ADAPTER -> onOpenAdapterPicker()
+            }
+        },
         onEditLayout = onEditLayout,
         onOpenSettings = onOpenSettings
     )
-    if (showAdapterSheet) {
-        AdapterSheet(
-            viewModel = connectionViewModel,
-            isReconnecting = state.status == DashboardStatus.Reconnecting,
-            onDismiss = { showAdapterSheet = false }
-        )
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -126,16 +128,15 @@ fun DashboardContent(
     connection: ConnectionState,
     isMockMode: Boolean,
     onRetry: () -> Unit,
-    onSelectAdapter: () -> Unit = {},
+    retryTarget: BluetoothDeviceModel? = null,
+    onConnectionAction: (ConnectionAction) -> Unit = {},
     onEditLayout: () -> Unit = {},
     onOpenSettings: () -> Unit = {}
 ) {
     val metrics = state.metrics
     val stale = state.status != DashboardStatus.Live
     val banner = bannerMessage(state.status)
-    // While the poll retries a lost link, its own banner says more than the link state does.
-    val showConnectionBanner =
-        connection !is ConnectionState.Connected && state.status != DashboardStatus.Reconnecting
+    val bannerActions = connectionBannerActions(connection, state.status, retryTarget)
 
     Scaffold(
         topBar = {
@@ -150,7 +151,7 @@ fun DashboardContent(
                     }
                 },
                 actions = {
-                    ConnectionChip(connection, state.status, onClick = onSelectAdapter)
+                    ConnectionChip(connection, state.status, retryTarget, onAction = onConnectionAction)
                     OverflowMenu(onEditLayout = onEditLayout, onOpenSettings = onOpenSettings)
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = DashboardColors.background)
@@ -167,13 +168,18 @@ fun DashboardContent(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (showConnectionBanner) {
+            if (bannerActions != null) {
                 item(key = "connection", span = { GridItemSpan(maxLineSpan) }) {
-                    ConnectionBanner(connection, onSelectAdapter)
+                    ConnectionBanner(connection, retryTarget, bannerActions, onConnectionAction)
                 }
             } else if (banner != null) {
                 item(key = "banner", span = { GridItemSpan(maxLineSpan) }) {
-                    StatusBanner(state.status, banner, onRetry = onRetry, onSelectAdapter = onSelectAdapter)
+                    StatusBanner(
+                        state.status,
+                        banner,
+                        onRetry = onRetry,
+                        onChangeAdapter = { onConnectionAction(ConnectionAction.CHANGE_ADAPTER) }
+                    )
                 }
             }
             items(
@@ -232,9 +238,15 @@ private object DashboardGridCells : GridCells {
     }
 }
 
-/** Adapter and polling state in one; opens the adapter sheet. */
+/** Adapter and polling state in one; its menu has what can be done about the link. */
 @Composable
-private fun ConnectionChip(connection: ConnectionState, status: DashboardStatus, onClick: () -> Unit) {
+private fun ConnectionChip(
+    connection: ConnectionState,
+    status: DashboardStatus,
+    retryTarget: BluetoothDeviceModel?,
+    onAction: (ConnectionAction) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
     val (text, color) = when {
         status == DashboardStatus.Reconnecting -> "Reconnecting" to DashboardColors.warning
         connection is ConnectionState.Connecting -> "Connecting" to DashboardColors.info
@@ -245,25 +257,46 @@ private fun ConnectionChip(connection: ConnectionState, status: DashboardStatus,
         status is DashboardStatus.Stopped -> "Stopped" to DashboardColors.critical
         else -> connection.deviceName to DashboardColors.label
     }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(DashboardColors.card)
-            .clickable(onClickLabel = "Select adapter", onClick = onClick)
-            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
-    ) {
-        Box(Modifier.size(10.dp).background(color, CircleShape))
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = text,
-            color = Color.White,
-            fontSize = 13.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 120.dp)
-        )
-        Icon(Icons.Filled.ArrowDropDown, contentDescription = null, tint = Color.White)
+    Box {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .clip(RoundedCornerShape(20.dp))
+                .background(DashboardColors.card)
+                .clickable(onClickLabel = "OBD adapter options", onClick = { expanded = true })
+                .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
+        ) {
+            Box(Modifier.size(10.dp).background(color, CircleShape))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = text,
+                color = Color.White,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 120.dp)
+            )
+            Icon(Icons.Filled.ArrowDropDown, contentDescription = null, tint = Color.White)
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = DashboardColors.card
+        ) {
+            chipMenuActions(connection, status, retryTarget).forEach { action ->
+                val label = when (action) {
+                    ConnectionAction.CONNECT, ConnectionAction.RETRY -> "Connect to ${retryTarget?.name}"
+                    ConnectionAction.DISCONNECT -> "Disconnect"
+                    ConnectionAction.CANCEL -> "Cancel"
+                    ConnectionAction.CHANGE_ADAPTER -> "Change OBD adapter…"
+                    ConnectionAction.CHOOSE_ADAPTER -> "Choose OBD adapter"
+                }
+                DropdownMenuItem(
+                    text = { Text(label, color = Color.White) },
+                    onClick = { expanded = false; onAction(action) }
+                )
+            }
+        }
     }
 }
 
@@ -292,8 +325,14 @@ private fun OverflowMenu(onEditLayout: () -> Unit, onOpenSettings: () -> Unit) {
 }
 
 /** Shown while no adapter is connected: nothing is polled until one is. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ConnectionBanner(connection: ConnectionState, onSelectAdapter: () -> Unit) {
+private fun ConnectionBanner(
+    connection: ConnectionState,
+    retryTarget: BluetoothDeviceModel?,
+    actions: List<ConnectionAction>,
+    onAction: (ConnectionAction) -> Unit
+) {
     Card(
         colors = CardDefaults.cardColors(containerColor = DashboardColors.card),
         shape = RoundedCornerShape(12.dp),
@@ -306,18 +345,37 @@ private fun ConnectionBanner(connection: ConnectionState, onSelectAdapter: () ->
                     Spacer(Modifier.width(10.dp))
                 }
                 Text(
-                    text = when (connection) {
-                        is ConnectionState.Connecting -> "Connecting to ${connection.deviceName}..."
-                        is ConnectionState.Error -> connection.message
-                        else -> "No adapter connected."
+                    text = when {
+                        connection is ConnectionState.Connecting -> "Connecting to ${connection.deviceName}..."
+                        retryTarget == null -> "No OBD adapter set up."
+                        connection is ConnectionState.Error -> connection.message
+                        else -> "Not connected to ${retryTarget.name}."
                     },
                     color = Color.White,
                     fontSize = 14.sp
                 )
             }
             Spacer(Modifier.size(8.dp))
-            Button(onClick = onSelectAdapter, colors = ButtonDefaults.buttonColors(containerColor = DashboardColors.bmwBlue)) {
-                Text("Select adapter")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                actions.forEachIndexed { index, action ->
+                    val label = when (action) {
+                        ConnectionAction.CONNECT -> "Connect"
+                        ConnectionAction.RETRY -> "Retry"
+                        ConnectionAction.DISCONNECT -> "Disconnect"
+                        ConnectionAction.CANCEL -> "Cancel"
+                        ConnectionAction.CHANGE_ADAPTER -> "Change OBD adapter"
+                        ConnectionAction.CHOOSE_ADAPTER -> "Choose OBD adapter"
+                    }
+                    // The first one is what the user most likely wants; the rest stay quieter.
+                    if (index == 0 && action != ConnectionAction.CHANGE_ADAPTER) {
+                        Button(
+                            onClick = { onAction(action) },
+                            colors = ButtonDefaults.buttonColors(containerColor = DashboardColors.bmwBlue)
+                        ) { Text(label) }
+                    } else {
+                        OutlinedButton(onClick = { onAction(action) }) { Text(label, color = Color.White) }
+                    }
+                }
             }
         }
     }
@@ -326,18 +384,18 @@ private fun ConnectionBanner(connection: ConnectionState, onSelectAdapter: () ->
 /** What to tell the user about [status]; null when the data is live (or polling is merely paused). */
 private fun bannerMessage(status: DashboardStatus): String? = when (status) {
     DashboardStatus.Live, DashboardStatus.Idle -> null
-    DashboardStatus.Starting -> "Initializing the adapter and waiting for the car (up to ~15 s)..."
+    DashboardStatus.Starting -> "Initializing the OBD adapter and waiting for the car (up to ~15 s)..."
     DashboardStatus.Reconnecting -> "Bluetooth connection lost. Reconnecting (up to 3 tries); values below are old."
     is DashboardStatus.Stopped -> when (status.reason) {
         StopReason.NO_RESPONSE -> "The car stopped answering (ignition off?), so polling stopped."
         StopReason.CONNECTION_LOST -> "The Bluetooth connection was lost and could not be restored."
-        StopReason.SESSION_BUSY -> "A diagnostics task (recon, DID scan, command) is using the adapter. Wait for it, then retry."
+        StopReason.SESSION_BUSY -> "A diagnostics task (recon, DID scan, command) is using the OBD adapter. Wait for it, then retry."
     }
 }
 
 /** Explains anything other than live data, with the action that helps. */
 @Composable
-private fun StatusBanner(status: DashboardStatus, message: String, onRetry: () -> Unit, onSelectAdapter: () -> Unit) {
+private fun StatusBanner(status: DashboardStatus, message: String, onRetry: () -> Unit, onChangeAdapter: () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = DashboardColors.card),
         shape = RoundedCornerShape(12.dp),
@@ -358,7 +416,7 @@ private fun StatusBanner(status: DashboardStatus, message: String, onRetry: () -
                         Text("Retry")
                     }
                     if (status.reason == StopReason.CONNECTION_LOST) {
-                        OutlinedButton(onClick = onSelectAdapter) { Text("Select adapter") }
+                        OutlinedButton(onClick = onChangeAdapter) { Text("Change OBD adapter", color = Color.White) }
                     }
                 }
             }

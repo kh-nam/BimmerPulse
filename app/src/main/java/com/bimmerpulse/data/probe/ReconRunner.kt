@@ -25,7 +25,7 @@ data class ReconSummary(
     val supportedPids: List<Int>
 ) {
     fun describe(): String {
-        val head = if (aborted) "Aborted: the adapter stopped responding." else "Finished."
+        val head = if (aborted) "Aborted: the OBD adapter stopped responding." else "Finished."
         return "$head Sent $sent, answered $answered, no data $noData, rejected (?) $rejected, timeouts $timeouts."
     }
 }
