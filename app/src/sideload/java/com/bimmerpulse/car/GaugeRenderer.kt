@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
+import android.os.Parcel
 import android.view.Surface
 import androidx.car.app.SurfaceCallback
 import androidx.car.app.SurfaceContainer
@@ -66,8 +67,32 @@ class GaugeRenderer : SurfaceCallback {
         textAlign = Paint.Align.CENTER
     }
 
+    /**
+     * Draws through a copy of the host's Surface that is released after the frame. A Surface stays connected to the
+     * process that drew on it even after that process died, and the host keeps its Surface: with a lasting connection
+     * a restarted app could not draw and the car would go on showing the last RPM.
+     */
     private fun draw() {
-        val surface = surface?.takeIf { it.isValid } ?: return
+        val frame = surface?.takeIf { it.isValid }?.copy() ?: return
+        try {
+            drawOn(frame)
+        } finally {
+            frame.release()
+        }
+    }
+
+    private fun Surface.copy(): Surface {
+        val parcel = Parcel.obtain()
+        try {
+            writeToParcel(parcel, 0)
+            parcel.setDataPosition(0)
+            return Surface.CREATOR.createFromParcel(parcel)
+        } finally {
+            parcel.recycle()
+        }
+    }
+
+    private fun drawOn(surface: Surface) {
         val canvas: Canvas = runCatching { surface.lockCanvas(null) }.getOrNull() ?: return
         try {
             canvas.drawColor(Color.BLACK)
