@@ -1,0 +1,100 @@
+package com.bimmerpulse.car
+
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.view.Surface
+import androidx.car.app.SurfaceCallback
+import androidx.car.app.SurfaceContainer
+
+/**
+ * Draws the RPM gauge on the Surface the host gives a navigation app (main display or cluster) in place of a map.
+ * Called on the main thread: the host's surface callbacks and the state collector both run there.
+ */
+class GaugeRenderer : SurfaceCallback {
+
+    private var surface: Surface? = null
+    private var width = 0
+    private var height = 0
+
+    /** The part of the surface not covered by the host's own UI (action strip, cards); the whole surface if unknown. */
+    private var area: Rect? = null
+
+    private var text = CarGaugeText("--", "rpm", null)
+    private var fraction = 0f
+
+    override fun onSurfaceAvailable(container: SurfaceContainer) {
+        surface = container.surface
+        width = container.width
+        height = container.height
+        draw()
+    }
+
+    override fun onSurfaceDestroyed(container: SurfaceContainer) {
+        surface = null
+    }
+
+    override fun onStableAreaChanged(stableArea: Rect) {
+        area = stableArea
+        draw()
+    }
+
+    /** [rpm] drives the arc; null leaves it empty. */
+    fun show(text: CarGaugeText, rpm: Double?) {
+        this.text = text
+        fraction = ((rpm ?: 0.0) / MAX_RPM).toFloat().coerceIn(0f, 1f)
+        draw()
+    }
+
+    private val arcBack = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        color = Color.rgb(48, 48, 48)
+    }
+    private val arcFront = Paint(arcBack).apply { color = Color.rgb(0, 150, 255) }
+    private val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textAlign = Paint.Align.CENTER
+        isFakeBoldText = true
+    }
+    private val smallPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.LTGRAY
+        textAlign = Paint.Align.CENTER
+    }
+
+    private fun draw() {
+        val surface = surface?.takeIf { it.isValid } ?: return
+        val canvas: Canvas = runCatching { surface.lockCanvas(null) }.getOrNull() ?: return
+        try {
+            canvas.drawColor(Color.BLACK)
+            val bounds = area?.takeIf { !it.isEmpty } ?: Rect(0, 0, width, height)
+            val size = minOf(bounds.width(), bounds.height()) * 0.8f
+            if (size <= 0f) return
+            val cx = bounds.exactCenterX()
+            val cy = bounds.exactCenterY()
+            val stroke = size * 0.07f
+            arcBack.strokeWidth = stroke
+            arcFront.strokeWidth = stroke
+            val half = size / 2 - stroke
+            val oval = RectF(cx - half, cy - half, cx + half, cy + half)
+            canvas.drawArc(oval, START_ANGLE, SWEEP_ANGLE, false, arcBack)
+            if (fraction > 0f) canvas.drawArc(oval, START_ANGLE, SWEEP_ANGLE * fraction, false, arcFront)
+
+            valuePaint.textSize = size * 0.22f
+            smallPaint.textSize = size * 0.08f
+            canvas.drawText(text.value, cx, cy + valuePaint.textSize / 3, valuePaint)
+            canvas.drawText(text.unit, cx, cy + valuePaint.textSize / 3 + smallPaint.textSize * 1.4f, smallPaint)
+            text.caption?.let { canvas.drawText(it, cx, cy + half - smallPaint.textSize / 2, smallPaint) }
+        } finally {
+            surface.unlockCanvasAndPost(canvas)
+        }
+    }
+
+    private companion object {
+        const val MAX_RPM = 7_000.0
+        const val START_ANGLE = 135f
+        const val SWEEP_ANGLE = 270f
+    }
+}
