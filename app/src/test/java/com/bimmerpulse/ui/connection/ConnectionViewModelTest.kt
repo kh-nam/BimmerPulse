@@ -533,7 +533,7 @@ class ConnectionViewModelTest {
         vm.onForeground()
 
         vm.onPermissionGranted()
-        vm.leaveAndReturn()
+        vm.rotate() // leaving would cancel the automatic attempt (see ConnectionViewModelBackgroundTest)
 
         assertEquals(1, real.connectCalls)
         assertState(ConnectionState.Connecting::class.java, vm)

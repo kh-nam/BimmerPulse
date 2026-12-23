@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
@@ -1011,6 +1012,212 @@ class TripSessionTest {
         assertStatusNameContains(trip, "OBDII")
     }
 
+    // --- Part 1: no WaitingToRetry before the trip's own attempt ---
+
+    /** Records every status value (StateFlow conflation would hide a short-lived one). */
+    private fun TestScope.recordStatuses(trip: TripSession): List<TripStatus> {
+        val seen = mutableListOf<TripStatus>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            trip.status.collect { seen.add(it) }
+        }
+        return seen
+    }
+
+    private fun List<TripStatus>.beforeFirstConnecting(): List<TripStatus> =
+        takeWhile { it !is TripStatus.Connecting }
+
+    private fun assertNoWaitingBeforeConnecting(seen: List<TripStatus>) {
+        assertTrue("expected a Connecting status, statuses = $seen", seen.any { it is TripStatus.Connecting })
+        assertFalse(
+            "expected no WaitingToRetry before the first Connecting, statuses = $seen",
+            seen.beforeFirstConnecting().any { it is TripStatus.WaitingToRetry }
+        )
+    }
+
+    // R1-1
+    @Test
+    fun r1_1_ownFirstAttempt_statusIsConnectingWhileTheLinkIsStillDisconnected() = runTest {
+        real.holdBeforeConnecting = true
+        val trip = newTrip()
+        val seen = recordStatuses(trip)
+
+        appear(trip)
+
+        assertEquals("precondition: the trip started its attempt", 1, real.connectCalls)
+        assertTrue("precondition: the link has not switched yet", real.state.value is ConnectionState.Disconnected)
+        assertStatus<TripStatus.Connecting>(trip)
+        assertStatusNameContains(trip, "OBDII")
+        assertNoWaitingBeforeConnecting(seen)
+    }
+
+    // R1-1
+    @Test
+    fun r1_1_ownRetry_statusIsConnectingWhileTheLinkStillShowsTheFailure() = runTest {
+        real.connectFails = true
+        val trip = newTrip() // attempts at 0 and 2 s
+        appear(trip)
+        advanceTo(1_000)
+        assertStatus<TripStatus.WaitingToRetry>(trip) // precondition: really waiting
+
+        real.holdBeforeConnecting = true
+        advanceTo(2_100)
+
+        assertEquals("precondition: the retry started", 2, real.connectCalls)
+        assertTrue("precondition: the link has not switched yet", real.state.value is ConnectionState.Error)
+        assertStatus<TripStatus.Connecting>(trip)
+        assertStatusNameContains(trip, "OBDII")
+    }
+
+    // R1-1
+    @Test
+    fun r1_1_ownAttemptHeld_neverWaitingBeforeConnecting() = runTest {
+        real.holdConnect = true
+        val trip = newTrip()
+        val seen = recordStatuses(trip)
+
+        appear(trip)
+
+        assertStatus<TripStatus.Connecting>(trip)
+        assertNoWaitingBeforeConnecting(seen)
+    }
+
+    // R1-2
+    @Test
+    fun r1_2_carAppears_linkSlowToSwitch_statusesAreInactiveConnectingConnected() = runTest {
+        real.holdBeforeConnecting = true
+        val trip = newTrip()
+        val seen = recordStatuses(trip)
+
+        appear(trip)
+        real.startConnecting()
+        runCurrent()
+
+        assertStatus<TripStatus.Connected>(trip)
+        assertTrue("starts Inactive, statuses = $seen", seen.first() is TripStatus.Inactive)
+        assertTrue("ends Connected, statuses = $seen", seen.last() is TripStatus.Connected)
+        val connecting = seen.indexOfFirst { it is TripStatus.Connecting }
+        val connected = seen.indexOfFirst { it is TripStatus.Connected }
+        assertTrue("expected Connecting before Connected, statuses = $seen", connecting in 0 until connected)
+        assertFalse("expected no WaitingToRetry at all, statuses = $seen", seen.any { it is TripStatus.WaitingToRetry })
+    }
+
+    // R1-2
+    @Test
+    fun r1_2_carAppears_statusesAreInactiveConnectingConnected() = runTest {
+        val trip = newTrip()
+        val seen = recordStatuses(trip)
+
+        appear(trip)
+
+        assertStatus<TripStatus.Connected>(trip)
+        assertTrue("starts Inactive, statuses = $seen", seen.first() is TripStatus.Inactive)
+        assertTrue("ends Connected, statuses = $seen", seen.last() is TripStatus.Connected)
+        val connecting = seen.indexOfFirst { it is TripStatus.Connecting }
+        val connected = seen.indexOfFirst { it is TripStatus.Connected }
+        assertTrue("expected Connecting before Connected, statuses = $seen", connecting in 0 until connected)
+        assertFalse("expected no WaitingToRetry at all, statuses = $seen", seen.any { it is TripStatus.WaitingToRetry })
+    }
+
+    // R1-2
+    @Test
+    fun r1_2_carAppears_attemptHeldThenSucceeds_neverWaiting() = runTest {
+        real.holdConnect = true
+        val trip = newTrip()
+        val seen = recordStatuses(trip)
+
+        appear(trip)
+        real.finishConnect(success = true)
+        runCurrent()
+
+        assertStatus<TripStatus.Connected>(trip)
+        assertTrue("expected Connecting, statuses = $seen", seen.any { it is TripStatus.Connecting })
+        assertFalse("expected no WaitingToRetry at all, statuses = $seen", seen.any { it is TripStatus.WaitingToRetry })
+    }
+
+    // R1-3
+    @Test
+    fun r1_3_retryAfterManualConnect_statusIsConnectingWithTheNewName() = runTest {
+        real.connectFails = true
+        val trip = newTrip()
+        appear(trip)
+        advanceTo(1_000)
+        trip.onManualConnect(other)
+        real.connect(other) // what the screen does next; fails
+        runCurrent()
+        assertEquals(2, real.connectCalls) // precondition
+
+        real.holdBeforeConnecting = true
+        var time = currentTime
+        while (real.connectCalls < 3 && time < 60_000) {
+            time += 100
+            advanceTo(time)
+        }
+
+        assertEquals("precondition: the trip retried", 3, real.connectCalls)
+        assertEquals("precondition: the retry goes to the manual device", other, real.attempts.last())
+        assertTrue("precondition: the link has not switched yet", real.state.value is ConnectionState.Error)
+        assertStatus<TripStatus.Connecting>(trip)
+        assertStatusNameContains(trip, "Vgate")
+    }
+
+    // R1-4
+    @Test
+    fun r1_4_failedAttempt_waitingComesOnlyAfterTheAttempt() = runTest {
+        real.connectFails = true
+        val trip = newTrip()
+        val seen = recordStatuses(trip)
+
+        appear(trip)
+        advanceTo(1_000)
+
+        assertStatus<TripStatus.WaitingToRetry>(trip)
+        assertStatusNameContains(trip, "OBDII")
+        assertNoWaitingBeforeConnecting(seen)
+    }
+
+    // R1-4
+    @Test
+    fun r1_4_dashboardHoldsSession_statusIsWaitingToRetry() = runTest {
+        assertTrue(obdSession.claim(SessionUser.DASHBOARD))
+        val trip = newTrip()
+
+        appear(trip)
+        advanceTo(5_000)
+
+        assertEquals(0, real.connectCalls)
+        assertStatus<TripStatus.WaitingToRetry>(trip)
+        assertStatusNameContains(trip, "OBDII")
+    }
+
+    // R1-4
+    @Test
+    fun r1_4_dashboardClaimsSessionWhileRetrying_statusIsWaitingToRetry() = runTest {
+        real.connectFails = true
+        val trip = newTrip()
+        appear(trip)
+        advanceTo(1_000)
+
+        assertTrue(obdSession.claim(SessionUser.DASHBOARD))
+        advanceTo(60_000)
+
+        assertEquals(1, real.connectCalls)
+        assertStatus<TripStatus.WaitingToRetry>(trip)
+    }
+
+    // R1-4
+    @Test
+    fun r1_4_adoptingAnAttemptByOthers_statusIsConnectingAndNeverWaiting() = runTest {
+        real.state.value = ConnectionState.Connecting(saved.name)
+        val trip = newTrip()
+        val seen = recordStatuses(trip)
+
+        appear(trip)
+
+        assertEquals(0, real.connectCalls)
+        assertStatus<TripStatus.Connecting>(trip)
+        assertFalse("expected no WaitingToRetry, statuses = $seen", seen.any { it is TripStatus.WaitingToRetry })
+    }
+
     // --- fakes ---
 
     private class FakeSettingsRepository(initial: ConnectionSettings) : ConnectionSettingsRepository {
@@ -1051,10 +1258,24 @@ class TripSessionTest {
         /** Keeps connect() in progress until [finishConnect], a newer connect() or disconnect(). */
         var holdConnect = false
 
+        /**
+         * Makes connect() wait, before it touches the connection state, until [startConnecting]
+         * (a newer connect() or disconnect() aborts the wait). The link keeps its old state meanwhile.
+         */
+        var holdBeforeConnecting = false
+
         private var pending: CompletableDeferred<Boolean?>? = null
+        private var gate: CompletableDeferred<Boolean>? = null
 
         fun finishConnect(success: Boolean) {
             pending?.complete(success)
+        }
+
+        /** Lets a connect() held by [holdBeforeConnecting] go on: the state becomes Connecting, and so on. */
+        fun startConnecting() {
+            val current = gate
+            gate = null
+            current?.complete(true)
         }
 
         /** The established link drops. */
@@ -1065,6 +1286,8 @@ class TripSessionTest {
         private fun abortPending() {
             pending?.complete(null)
             pending = null
+            gate?.complete(false)
+            gate = null
         }
 
         override val connectionState: Flow<ConnectionState> = state.asStateFlow()
@@ -1076,6 +1299,11 @@ class TripSessionTest {
             connectCalls++
             attempts.add(device)
             abortPending()
+            if (holdBeforeConnecting) {
+                val go = CompletableDeferred<Boolean>()
+                gate = go
+                if (!go.await()) return false // aborted before it started: leave the state alone
+            }
             state.value = ConnectionState.Connecting(device.name)
             var success = !connectFails && failNext <= 0
             if (failNext > 0) failNext--

@@ -222,9 +222,8 @@ class TripSession(
             }
 
             val device = target ?: return false
-            setWaiting(false)
             ownAttempt = true
-            updateStatus()
+            setWaiting(false)
             val connected = try {
                 source.connect(device)
             } finally {
@@ -249,6 +248,8 @@ class TripSession(
         _status.value = when {
             !active -> TripStatus.Inactive
             waiting -> TripStatus.WaitingToRetry(name)
+            // Own attempt: connecting from the start, even before the link reports it.
+            ownAttempt -> TripStatus.Connecting(name)
             current is ConnectionState.Connected -> TripStatus.Connected(current.deviceName)
             current is ConnectionState.Connecting -> TripStatus.Connecting(current.deviceName)
             else -> TripStatus.WaitingToRetry(name)

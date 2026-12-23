@@ -96,6 +96,9 @@ class ConnectionViewModel(
     /** The connection attempt in progress (by hand or automatic), and its target. */
     private var connectJob: Job? = null
     private var connectingTo: BluetoothDeviceModel? = null
+    private var connectIsAutomatic = false
+    /** The source the automatic attempt is talking to, once it is past the checks. */
+    private var autoAttemptSource: BluetoothDataSource? = null
 
     private var settingsLoaded = false
     /** Auto connect was asked for before the saved settings arrived. */
@@ -144,7 +147,23 @@ class ConnectionViewModel(
     /** The app is no longer visible; [isConfigurationChange] when it is about to be recreated (e.g. rotation). */
     fun onBackground(isConfigurationChange: Boolean) {
         recreating = isConfigurationChange
-        if (!isConfigurationChange) autoConnectPending = false
+        if (!isConfigurationChange) {
+            autoConnectPending = false
+            cancelAutoAttempt()
+        }
+    }
+
+    /**
+     * In the background the system may freeze the app, leaving an attempt hanging for hours: drop the screen's
+     * own automatic attempt (the next return tries again). A trip owns the link, and attempts by hand stay.
+     */
+    private fun cancelAutoAttempt() {
+        val job = connectJob ?: return
+        if (!job.isActive || !connectIsAutomatic || tripSession.isActive) return
+        val source = autoAttemptSource
+        job.cancel()
+        autoAttemptSource = null
+        if (source != null) viewModelScope.launch { source.disconnect() }
     }
 
     /** The Bluetooth permission was just granted. */
@@ -202,12 +221,19 @@ class ConnectionViewModel(
         val isMock = _isMockMode.value
         val source = currentDataSource
         connectingTo = device
+        connectIsAutomatic = automatic
         connectJob = viewModelScope.launch {
             if (automatic) {
                 val link = source.connectionState.first()
                 if (link is ConnectionState.Connected || link is ConnectionState.Connecting) return@launch
+                autoAttemptSource = source
             }
-            if (!source.connect(device)) return@launch
+            val connected = try {
+                source.connect(device)
+            } finally {
+                if (automatic && autoAttemptSource === source) autoAttemptSource = null
+            }
+            if (!connected) return@launch
             if (isMock) {
                 lastMockDevice = device
             } else {
