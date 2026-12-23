@@ -8,6 +8,8 @@ import android.graphics.RectF
 import android.view.Surface
 import androidx.car.app.SurfaceCallback
 import androidx.car.app.SurfaceContainer
+import androidx.compose.ui.graphics.toArgb
+import com.bimmerpulse.ui.dashboard.DashboardColors
 
 /**
  * Draws the RPM gauge on the Surface the host gives a navigation app (main display or cluster) in place of a map.
@@ -53,7 +55,7 @@ class GaugeRenderer : SurfaceCallback {
         strokeCap = Paint.Cap.ROUND
         color = Color.rgb(48, 48, 48)
     }
-    private val arcFront = Paint(arcBack).apply { color = Color.rgb(0, 150, 255) }
+    private val arcFront = Paint(arcBack)
     private val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textAlign = Paint.Align.CENTER
@@ -77,6 +79,11 @@ class GaugeRenderer : SurfaceCallback {
             val stroke = size * 0.07f
             arcBack.strokeWidth = stroke
             arcFront.strokeWidth = stroke
+            arcFront.color = when (text.tone) {
+                GaugeTone.NORMAL -> NORMAL_COLOR
+                GaugeTone.WARNING -> DashboardColors.warning.toArgb()
+                GaugeTone.CRITICAL -> DashboardColors.critical.toArgb()
+            }
             val half = size / 2 - stroke
             val oval = RectF(cx - half, cy - half, cx + half, cy + half)
             canvas.drawArc(oval, START_ANGLE, SWEEP_ANGLE, false, arcBack)
@@ -86,13 +93,21 @@ class GaugeRenderer : SurfaceCallback {
             smallPaint.textSize = size * 0.08f
             canvas.drawText(text.value, cx, cy + valuePaint.textSize / 3, valuePaint)
             canvas.drawText(text.unit, cx, cy + valuePaint.textSize / 3 + smallPaint.textSize * 1.4f, smallPaint)
-            text.caption?.let { canvas.drawText(it, cx, cy + half - smallPaint.textSize / 2, smallPaint) }
+            text.caption?.let { caption ->
+                val y = cy + half - smallPaint.textSize / 2
+                // Alert texts can be longer than the area is wide: shrink them to fit.
+                val textWidth = smallPaint.measureText(caption)
+                val maxWidth = bounds.width() * 0.95f
+                if (textWidth > maxWidth) smallPaint.textSize *= maxWidth / textWidth
+                canvas.drawText(caption, cx, y, smallPaint)
+            }
         } finally {
             surface.unlockCanvasAndPost(canvas)
         }
     }
 
     private companion object {
+        val NORMAL_COLOR = Color.rgb(0, 150, 255)
         const val MAX_RPM = 7_000.0
         const val START_ANGLE = 135f
         const val SWEEP_ANGLE = 270f

@@ -16,11 +16,14 @@ import kotlinx.coroutines.launch
 /**
  * The one car screen: the RPM gauge drawn on the navigation Surface. [clusterToggle] is the main display's
  * "show on cluster" switch; the cluster screen has none (the cluster takes no input).
+ *
+ * @param onUserToggled called with the new state after the user pressed that switch.
  */
 class GaugeScreen(
     carContext: CarContext,
     private val feed: CarGaugeFeed,
-    private val clusterToggle: ClusterToggle?
+    private val clusterToggle: ClusterToggle?,
+    private val onUserToggled: (Boolean) -> Unit = {}
 ) : Screen(carContext) {
 
     private val renderer = GaugeRenderer()
@@ -44,6 +47,7 @@ class GaugeScreen(
                     .setTitle(if (toggle.isOn) "Cluster: on" else "Cluster: off")
                     .setOnClickListener {
                         toggle.toggle()
+                        onUserToggled(toggle.isOn)
                         invalidate()
                     }
                     .build()

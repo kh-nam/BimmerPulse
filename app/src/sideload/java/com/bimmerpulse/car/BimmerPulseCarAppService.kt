@@ -47,14 +47,19 @@ private class MainSession(private val feed: CarGaugeFeed) : Session() {
     override fun onCreateScreen(intent: Intent): Screen {
         val navigation = carContext.getCarService(NavigationManager::class.java)
         val toggle = ClusterToggle(navigationStarted = navigation::navigationStarted, navigationEnded = navigation::navigationEnded)
-        val screen = GaugeScreen(carContext, feed, toggle)
+        val memory = ClusterMemory.get(carContext)
+        val screen = GaugeScreen(carContext, feed, toggle, onUserToggled = memory::onUserChanged)
         // Must be set before navigationStarted. Called when another app starts route guidance.
         navigation.setNavigationManagerCallback(object : NavigationManagerCallback {
             override fun onStopNavigation() {
                 toggle.onHostStoppedNavigation()
+                memory.onHostStoppedNavigation()
                 screen.onClusterToggleChanged()
             }
         })
+        // Only here, for a new session: coming back to the app keeps the session and must not end the route guidance
+        // another app started meanwhile.
+        if (memory.shouldAutoStart) toggle.toggle()
         pollWhileStarted(feed)
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onDestroy(owner: LifecycleOwner) {
