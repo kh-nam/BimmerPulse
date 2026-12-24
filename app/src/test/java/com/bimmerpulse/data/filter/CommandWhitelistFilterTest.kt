@@ -144,6 +144,42 @@ class CommandWhitelistFilterTest {
     }
 
     @Test
+    fun allows_flow_control_setup_for_diagnosed_bmw_ecus() {
+        val data = listOf("12", "18", "29", "40", "60").map { "ATFCSD${it}300000" }
+        (listOf("ATFCSH6F1", "ATFCSM0", "ATFCSM1") + data).forEach { assertEquals(it, filter.normalizeIfAllowed(it)) }
+        assertEquals("ATFCSD18300000", filter.normalizeIfAllowed("at fc sd 18 30 00 00\r"))
+    }
+
+    @Test
+    fun blocks_flow_control_with_any_other_header_or_mode() {
+        listOf(
+            "ATFCSH7E0", "ATFCSH7DF", "ATFCSH612", "ATFCSH", "ATFCSH6F10", "ATFCSH18DA12F1",
+            "ATFCSM", "ATFCSM2", "ATFCSM3", "ATFCSM10", "ATFC", "ATFCS"
+        ).forEach { assertFalse(it, filter.isAllowed(it)) }
+    }
+
+    @Test
+    fun blocks_flow_control_data_that_is_not_continue_to_send() {
+        // The data bytes go to the bus as they are, so only "<ecu> 30 00 00" may pass.
+        listOf(
+            "ATFCSD", "ATFCSD12", "ATFCSD300000", "ATFCSD12310000", "ATFCSD12320000", "ATFCSD122E1234",
+            "ATFCSD12300800", "ATFCSD12300001", "ATFCSD123000", "ATFCSD1230000000", "ATFCSD12300000\r2E1003AA"
+        ).forEach { assertFalse(it, filter.isAllowed(it)) }
+    }
+
+    @Test
+    fun blocks_flow_control_data_for_unknown_addresses() {
+        listOf("ATFCSD02300000", "ATFCSD04300000").forEach { assertFalse(it, filter.isAllowed(it)) }
+    }
+
+    @Test
+    fun blocks_writes_and_sessions_also_with_a_bmw_did() {
+        listOf("2EDA2501", "2FDA2503", "3101DA25", "1001", "1003", "2701", "2C01F200", "2C03").forEach {
+            assertFalse(it, filter.isAllowed(it))
+        }
+    }
+
+    @Test
     fun normalizeIfAllowed_returns_null_for_forbidden() {
         assertNull(filter.normalizeIfAllowed("2E1003AA"))
     }

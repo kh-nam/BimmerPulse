@@ -22,10 +22,17 @@ data class ReconSummary(
     val rejected: Int,
     val noData: Int,
     val aborted: Boolean,
-    val supportedPids: List<Int>
+    val supportedPids: List<Int>,
+    /** Not STOPPED if the run was ended because the car moved or its speed could not be read. */
+    val motion: VehicleMotion = VehicleMotion.STOPPED
 ) {
     fun describe(): String {
-        val head = if (aborted) "Aborted: the OBD adapter stopped responding." else "Finished."
+        val head = when {
+            aborted -> "Aborted: the OBD adapter stopped responding."
+            motion == VehicleMotion.MOVING -> "Stopped: the car is moving."
+            motion == VehicleMotion.UNKNOWN -> "Stopped: the vehicle speed could not be read."
+            else -> "Finished."
+        }
         return "$head Sent $sent, answered $answered, no data $noData, rejected (?) $rejected, timeouts $timeouts."
     }
 }
@@ -38,13 +45,17 @@ data class ReconSummary(
  * Gives up after [maxConsecutiveTimeouts] silent commands in a row. If the ECU addressing, header
  * or timeout setup was changed and the run ends early (abort or cancellation) the adapter is put
  * back to defaults.
+ *
+ * With [motionCheck] the script only runs while the car stands still; it is asked before every step.
  */
 class ReconRunner(
     private val session: ObdSession,
     private val note: suspend (String) -> Unit,
     private val commandDelayMs: Long = 30,
     private val maxConsecutiveTimeouts: Int = 8,
-    private val clock: () -> Long = System::currentTimeMillis
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** Null = the speed is not checked. */
+    private val motionCheck: (suspend () -> VehicleMotion)? = null
 ) {
     suspend fun run(
         steps: List<ReconStep> = ReconScript.steps(),
@@ -60,11 +71,17 @@ class ReconRunner(
         var consecutiveTimeouts = 0
         var aborted = false
         var addressingChanged = false
+        var motion = VehicleMotion.STOPPED
         val allSupported = sortedSetOf<Int>()
 
         note("RECON start steps=${steps.size} commands=$total")
         try {
             stepLoop@ for ((index, step) in steps.withIndex()) {
+                motion = motionCheck?.invoke() ?: VehicleMotion.STOPPED
+                if (motion != VehicleMotion.STOPPED) {
+                    note("RECON stopped before step ${index + 1}/${steps.size}: vehicle $motion")
+                    break@stepLoop
+                }
                 note("STEP ${index + 1}/${steps.size} ${step.title}")
                 val supportedInStep = sortedSetOf<Int>()
                 val cycleDurations = mutableListOf<Long>()
@@ -126,7 +143,7 @@ class ReconRunner(
             }
         }
 
-        val summary = ReconSummary(sent, answered, timeouts, rejected, noData, aborted, allSupported.toList())
+        val summary = ReconSummary(sent, answered, timeouts, rejected, noData, aborted, allSupported.toList(), motion)
         withContext(NonCancellable) { note("RECON end ${summary.describe()}") }
         return summary
     }

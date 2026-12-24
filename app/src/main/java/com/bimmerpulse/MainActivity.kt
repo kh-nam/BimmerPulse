@@ -80,7 +80,8 @@ class MainActivity : ComponentActivity() {
                     initializer {
                         ProbeViewModel(
                             sessionProvider = { connectionViewModel.currentSession },
-                            logger = app.sessionLogger
+                            logger = app.sessionLogger,
+                            scanProgress = app.scanProgressRepository
                         )
                     }
                 }

@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStore
 import com.bimmerpulse.data.datasource.AndroidBluetoothTransport
 import com.bimmerpulse.data.datasource.LoggingBluetoothDataSource
@@ -13,9 +15,11 @@ import com.bimmerpulse.data.datasource.MockBluetoothDataSourceImpl
 import com.bimmerpulse.data.datasource.ReadOnlyBluetoothDataSource
 import com.bimmerpulse.data.datasource.RealBluetoothDataSourceImpl
 import com.bimmerpulse.data.logging.ObdSessionLogger
+import com.bimmerpulse.data.probe.ScanProgressRepository
 import com.bimmerpulse.data.session.ObdSession
 import com.bimmerpulse.data.settings.DataStoreConnectionSettingsRepository
 import com.bimmerpulse.data.settings.DataStoreDashboardLayoutRepository
+import com.bimmerpulse.data.settings.DataStoreScanProgressRepository
 import com.bimmerpulse.data.trip.TripSession
 import com.bimmerpulse.data.trip.TripStatus
 import com.bimmerpulse.trip.CarRegistration
@@ -35,6 +39,12 @@ import java.io.File
 
 /** One DataStore per file per process (DataStore requirement): declared once, at top level. */
 private val Context.settingsDataStore by preferencesDataStore(name = "settings")
+
+/** Separate file: written after every scanned DID, and a damaged one is simply started anew. */
+private val Context.scanDataStore by preferencesDataStore(
+    name = "scan_progress",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
+)
 
 /**
  * Owns the process-wide objects: there must be exactly one adapter connection, one command
@@ -78,6 +88,8 @@ class BimmerPulseApplication : Application() {
     val connectionSettingsRepository: ConnectionSettingsRepository by lazy {
         DataStoreConnectionSettingsRepository(settingsDataStore)
     }
+
+    val scanProgressRepository: ScanProgressRepository by lazy { DataStoreScanProgressRepository(scanDataStore) }
 
     val userDisconnectFlag = UserDisconnectFlag()
 

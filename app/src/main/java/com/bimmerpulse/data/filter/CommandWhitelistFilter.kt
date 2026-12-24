@@ -49,6 +49,9 @@ class CommandWhitelistFilter {
 
         private const val H = "[0-9A-F]"
 
+        /** Diagnostic addresses the scans and the recon ask (see bmw_known_dids.txt and ReconScript). */
+        private const val BMW_ECUS = "0D|10|12|18|19|29|2A|30|3A|40|56|60|63|78"
+
         /** Patterns for the part after "AT". */
         val AT_ALLOWLIST = listOf(
             "Z", "WS", "D", "I", "RV", "DP", "DPN", "AL", "NL", "CAF1",
@@ -66,7 +69,10 @@ class CommandWhitelistFilter {
             "CF(?:$H{3}|$H{8})",
             "CM(?:$H{3}|$H{8})",
             "CP$H{2}",
-            "ST$H{2}"
+            "ST$H{2}",
+            // Flow control for long answers of BMW ECUs. ATFCSD defines bytes that DO reach the bus, so only one frame
+            // is possible: "30 00 00" (go on sending) to a known ECU address, on the tester ID 6F1.
+            "FCSH6F1", "FCSD(?:$BMW_ECUS)300000", "FCSM[01]"
         ).map { Regex("^$it$") }
     }
 }

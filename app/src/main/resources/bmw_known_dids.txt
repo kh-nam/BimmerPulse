@@ -1,0 +1,825 @@
+# BMW read-only identifiers (UDS service 22, tester 6F1): <ECU address> <DID> <name [unit]>
+# Source: OBDb signal sets (https://github.com/OBDb), licensed CC BY-SA 4.0. Changed: merged from the BMW, 3/4/5 Series,
+# X3 and X5 sets for model years 2019-2024, reduced to address, DID and first signal name, reordered.
+# Left out: hybrid-only ECUs, and everything that identifies the car (odometer, mileage, VIN).
+18 DA25 Engine oil temperature [celsius]
+18 DA12 Automatic transmission fluid temperature [celsius]
+18 DA2E Shift gear (+1)
+18 442F Engine torque [newtonMeters]
+18 DA1F Kickdown
+18 DA22 Torque converter lockup
+18 DA28 Brake switch
+18 DA2A Torque converter speed [rpm] (+1)
+18 DA37 Time in gear D, S, M (+2)
+29 DC98 Front left tire pressure and temperature (+3)
+29 DC99 Front right tire pressure and temperature (+3)
+29 DC9A Rear left tire pressure and temperature (+3)
+29 DC9B Rear right tire pressure and temperature (+3)
+29 DBE4 Front left wheel speed [kilometersPerHour] (+3)
+29 DBE5 Brake pressure [bars]
+40 D130 Parking brake applied [offon]
+40 D906 Air conditioning compressor status (+1)
+40 DAD6 Terminal 30L voltage [volts]
+60 420C Estimated range remaining in economy mode [kilometers] (+2)
+60 D107 Vehicle speed [kilometersPerHour]
+60 D111 Current electric range [kilometers] (+5)
+60 D112 Ambient air temperature [celsius]
+60 D129 Trip computer average consumption [kilowattHoursPer100Kilometers] (+2)
+0D D240 Vehicle speed, instrument cluster [kilometersPerHour]
+19 DB32 Front axle, actual torque [newtonMeters] (+1)
+2A A9FB 12 V supply voltage [volts]
+30 DB57 B mode, strong regeneration [offon]
+30 DB99 Steering torque [newtonMeters]
+3A E5B0 Shift gear
+56 DCDD Driver door open (+7)
+63 D030 Wheel sensor speed 1 [kilometersPerHour] (+4)
+63 D031 Current gear
+63 D107 Vehicle speed [kilometersPerHour]
+63 D112 Ambient air temperature [celsius]
+78 D85C Cabin temperature [celsius]
+78 D8C5 A/C compressor operating state
+78 D91A Front air distribution, left (+1)
+78 D92C Climate control off [offon]
+78 D930 Automatic air recirculation [offon]
+78 D931 Recirculation [offon]
+78 D96B Outside temperature, climate control [celsius]
+12 4408 Engine oil temperature [celsius]
+12 4402 Engine oil temperature [celsius]
+12 5822 Engine oil temperature, variant 2 [celsius]
+12 4425 Oil sump temperature [celsius]
+12 4506 Engine oil temperature [celsius]
+12 442C Oil level
+12 4436 Absolute oil pressure [kilopascal]
+12 4002 Air conditioning ready [noyes] (+5)
+12 400B Lambda 1, excess air ratio
+12 4015 Intake air temperature [celsius]
+12 402B 12V battery temperature [celsius] (+2)
+12 40A9 Battery capacity [ampereHours] (+1)
+12 40AD Battery state of charge current [percent] (+12)
+12 40CB Ethanol content, CAN broadcast, live [percent]
+12 411E Coolant temperature [celsius]
+12 4200 Intake air temperature, second reading [celsius]
+12 4201 Barometric pressure [kilopascal]
+12 4202 Manifold pressure, first reading [kilopascal]
+12 4203 Air mass flow from the hot film sensor [kilogramsPerHour]
+12 4204 Engine temperature near coolant [celsius]
+12 4205 Boost pressure [kilopascal]
+12 4206 Mass flow through throttle valve, bank 1 [kilogramsPerHour]
+12 4300 Engine temperature [celsius]
+12 4306 Confirmed target speed electric water pump [rpm]
+12 4307 Status message electric water pump
+12 4308 Electric water pump volume flow target, total [rpm]
+12 4310 Target coolant temperature
+12 4403 Fuel consumption since the last oil change
+12 4404 Kilometers of oil [kilometers]
+12 4405 Sensor raw value oil level
+12 4406 Raw sensor value permittivity
+12 4407 Sensor raw value oil temperature
+12 4409 Unfiltered oil level
+12 440A Oil permittivity index
+12 440B Oil country factor 1
+12 440C Oil country factor 2
+12 4411 Remaining distance derived from fuel consumption
+12 4412 Oil life
+12 4418 Oil condition sensor status
+12 4420 Inlet temperature oil pressure regulator [celsius]
+12 4421 Oil pressure regulator P component
+12 4422 Oil pressure regulator I component
+12 4423 Oil pressure regulator D component
+12 4426 Actual operating mode, oil pressure control
+12 4427 Status request for oil level measurement
+12 442A Oil temperature valid
+12 442F Engine oil level above minimum [liters]
+12 4500 Engine rotation detected
+12 4501 Integrated offset of stroke adaptation
+12 4502 Cylinder count
+12 4503 Injector adaptation mask
+12 4505 Intake camshaft timing target angle [degrees]
+12 4507 Exhaust camshaft flank angle relative to the crankshaft [degrees]
+12 4508 Fuel cut learning by RPM
+12 4509 Fuel cut learning for catalyst heating
+12 450C Crankshaft adaptation intake takes place
+12 450D Crankshaft adaptation exhaust takes place
+12 450E Cam timing offset [degrees]
+12 4510 Variable valve lift position error
+12 4511 Variable valve timing position control, vibration detected
+12 4512 Variable valve timing overloaded
+12 4513 Variable valve timing overload, stuck actuator
+12 4514 Variable valve lift learning enabled
+12 4515 Variable valve lift stop learning request
+12 4516 Variable valve timing stop learning status
+12 4517 Exhaust camshaft reference 0 [degrees]
+12 4518 Exhaust camshaft reference 1 [degrees]
+12 4519 Exhaust camshaft reference 2 [degrees]
+12 451A Exhaust camshaft reference 3 [degrees]
+12 451B Exhaust camshaft reference 4 [degrees]
+12 451C Exhaust camshaft reference 5 [degrees]
+12 4520 Effective engine power
+12 4521 Fuel mass flow [kilogramsPerHour]
+12 4522 Homogeneous fuel mass target 0 [milligramsPerStroke]
+12 4523 Homogeneous fuel mass target 1 [milligramsPerStroke]
+12 4524 Homogeneous fuel mass target 2 [milligramsPerStroke]
+12 4525 Homogeneous fuel mass target 3 [milligramsPerStroke]
+12 4526 Homogeneous fuel mass target 4 [milligramsPerStroke]
+12 4527 Homogeneous fuel mass target 5 [milligramsPerStroke]
+12 452A Target exhaust spread, variable camshaft control [degrees]
+12 452B Target intake spread, variable camshaft control [degrees]
+12 452C Actual exhaust spread [degrees]
+12 452E Actual intake spread [degrees]
+12 4530 Injection mode 0
+12 4531 Injection mode 1
+12 4532 Injection mode 2
+12 4533 Injection mode 3
+12 4534 Injection mode 4
+12 4535 Injection mode 5
+12 4536 Boost pressure control difference, bank 1 [kilopascal]
+12 4537 Boost pressure control difference, bank 2 [kilopascal]
+12 4540 Relative time of stroke adaptation
+12 4600 Throttle valve angle relative to the lower stop [percent]
+12 4601 Throttle valve angle target, lower stop [percent]
+12 4602 Predicted intake valve lift [millimeters]
+12 4603 Intake valve lift target, filtered [millimeters]
+12 4604 Generator current [amps]
+12 4606 Battery current [amps]
+12 4609 Battery voltage at the engine computer [volts]
+12 460A Current battery voltage [volts]
+12 460B Battery sensor voltage [volts]
+12 460C Battery voltage recorded by the analog-to-digital converter [volts]
+12 460D Shutdown correction value [percent]
+12 460E Distance to starting ability [percent]
+12 4611 Electric fan duty cycle
+12 4612 Cooling fan test enabled
+12 4616 Input value for load response time, physical [seconds]
+12 4617 Accepted generator torque [newtonMeters]
+12 461A Nominal voltage regulator generator 1 [volts]
+12 4650 Transmission temperature [celsius]
+12 4651 Wastegate control duty cycle [percent]
+12 4653 Sensor voltage, electric wastegate position sensor [volts]
+12 4654 Raw value, electric wastegate position sensor [millimeters]
+12 4655 Sensor voltage, electric wastegate position sensor, bank 2 [volts]
+12 4656 Raw value, electric wastegate position sensor, bank 2 [millimeters]
+12 4659 Electric wastegate target position [millimeters]
+12 465A Electric wastegate 2 target position [millimeters]
+12 4680 Idle speed learned
+12 4682 Gearbox speed sensor speed [rpm]
+12 4683 Gearbox input speed [rpm]
+12 4700 Upstream oxygen sensor ready
+12 4701 Lambda probe status ready in front of catalyst bank 2
+12 4702 Offset corrected probe voltage before catalyst, wide-range lambda probe [volts]
+12 4703 Offset corrected probe voltage before catalyst, wide-range lambda probe, bank 2 [volts]
+12 4704 Lambda target limit 1
+12 4705 Lambda target limit 2
+12 4712 Number of dense EVAP systems recognized by diagnosis
+12 4720 Exhaust gas temperature after catalyst, model, bank 2 [celsius]
+12 4721 Lambda probe actual value bank 2
+12 472A I-component trim control (+1)
+12 472B I-component trim control bank 2 (+1)
+12 4800 Clutch pedal code
+12 4801 Clutch switch code
+12 4802 Pedal map change status
+12 4804 Hood signal valid
+12 4806 Controller temperature [celsius]
+12 4807 Engine speed [rpm]
+12 4808 Target idle speed [rpm]
+12 4809 Idle control status
+12 480B Accelerator pedal position [percent]
+12 480C Engine load, target [percent]
+12 480D Road longitudinal slope, estimated [degrees]
+12 480E Quality longitudinal slope
+12 480F Quality road slope
+12 4810 Road cross slope, estimated [degrees]
+12 4811 Vehicle longitudinal acceleration [metersPerSecondSquared]
+12 4812 Vehicle lateral acceleration [metersPerSecondSquared]
+12 4820 Motor switch
+12 4880 Minimum ignition reserve at idle [percent]
+12 4881 Minimum ignition reserve off idle [percent]
+12 48D0 Estimated distance until the gasoline particulate filter is full of ash [kilometers]
+12 4A00 Average distance between critical dual-mass flywheel faults [kilometers]
+12 4A01 Average time between critical dual-mass flywheel faults [minutes]
+12 4A12 Heating voltage before the catalyst, wide-range lambda probe, bank 2, ADC [volts]
+12 4A13 Lambda probe voltage after the catalytic converter [volts]
+12 4A1B Electric fuel pump
+12 4A1D Brake vacuum voltage [volts]
+12 4A21 Coolant temperature, filtered [celsius]
+12 4A2D Intake manifold pressure [kilopascal]
+12 4A2E Rev limiter [rpm]
+12 4A30 Uneven running, cylinder 1
+12 4A31 Uneven running, cylinder 2
+12 4A32 Uneven running, cylinder 3
+12 4A33 Uneven running, cylinder 4
+12 4A34 Uneven running, cylinder 5
+12 4A35 Uneven running, cylinder 6
+12 4A37 Normalized knock control reference level, cylinder 1 [volts]
+12 4A38 Normalized knock control reference level, cylinder 2 [volts]
+12 4A39 Normalized knock control reference level, cylinder 3 [volts]
+12 4A3A Normalized knock control reference level, cylinder 4 [volts]
+12 4A3B Normalized knock control reference level, cylinder 5
+12 4A3C Normalized knock control reference level, cylinder 6
+12 4A43 Uneven running, cylinder 7
+12 4A44 Uneven running, cylinder 8
+12 4A45 Uneven running, cylinder 9
+12 4A46 Uneven running, cylinder 10
+12 4A47 Uneven running, cylinder 11
+12 4A48 Uneven running, cylinder 12
+12 4A49 Ignition timing, cylinder 1 [degrees]
+12 4A4A Ignition timing, cylinder 2 [degrees]
+12 4A4B Engine load 2 [percent]
+12 4A4C Ignition timing, cylinder 3 [degrees]
+12 4A4D Ignition timing, cylinder 4 [degrees]
+12 4A4E Output ignition angle 4 [degrees]
+12 4A4F Output ignition angle 5 [degrees]
+12 4A51 Lambda actual value, sensor 1 bank 2
+12 4A5B Normalized heater output of lambda probe 2 behind the catalyst, bank 2
+12 4A6C Correction factor for the amount of fuel [percent]
+12 4A77 Output duty cycle for the tank ventilation valve [percent]
+12 4A86 Multiplicative mixture correction of mixture adaptation, bank 2 (+1)
+12 4A94 Saved exhaust camshaft target angle [degrees]
+12 4A9D Multiplicative mixture correction of mixture adaptation
+12 4A9E Multiplicative mixture correction of the mixture adaptation, bank 2
+12 4AAC Boost pressure actuator duty cycle, bank 2 [percent]
+12 4AB0 Boost pressure, set point [kilopascal]
+12 4AB1 Vehicle speed [kilometersPerHour]
+12 4AB4 Operating hours counter accurate to the second [seconds]
+12 4ABF Consumption without regulator [litersPerHour]
+12 4AC0 Consumption with regulator [litersPerHour]
+12 4ACC Air damper target position in steps
+12 4ACD Air damper actual position in steps
+12 4ACE Air damper target position, degrees
+12 4ACF Air damper actual position, degrees
+12 4AD2 Air flap - upper air flap status
+12 4AD3 Air flap - lower air flap status
+12 4AD5 Fuel temperature [celsius]
+12 4AEB Engine temperature below 98 degrees [percent]
+12 4AEC Engine temperature between 98 and 112 degrees [percent]
+12 4AED Engine temperature between 113 and 120 degrees [percent]
+12 4AEE Engine temperature between 121 and 125 degrees [percent]
+12 4AEF Engine temperature above 125 degrees [percent]
+12 4AF0 Temperature below 80 degrees [percent]
+12 4AF1 Engine oil temperature between 80 degrees and 110 degrees [percent]
+12 4AF2 Engine oil temperature between 110 degrees and 135 degrees [percent]
+12 4AF3 Engine oil temperature between 135 degrees and 150 degrees [percent]
+12 4AF4 Engine oil temperature greater than 150 degrees [percent]
+12 4AF5 Transmission oil temperature less than 80 degrees [percent]
+12 4AF6 Transmission oil temperature between 80 degrees and 109 degrees [percent]
+12 4AF7 Transmission oil temperature between 110 degrees and 124 degrees [percent]
+12 4AF8 Transmission oil temperature between 125 degrees and 129 degrees [percent]
+12 4AF9 Transmission oil temperature greater than 129 degrees [percent]
+12 4AFA Ambient temperature less than 3 degrees [percent]
+12 4AFB Ambient temperature between 3 degrees and 19 degrees [percent]
+12 4AFC Ambient temperature between 20 degrees and 29 degrees [percent]
+12 4AFD Ambient temperature between 30 degrees and 39 degrees [percent]
+12 4AFE Ambient temperature greater than 39 degrees [percent]
+12 4B10 Super knock
+12 4B23 Misfire count, cylinder 1
+12 4B24 Misfire counter 2
+12 4B25 Misfire counter 3
+12 4B30 Misfire counter 4
+12 4B31 Misfire counter 5
+12 4B32 Misfire counter 6
+12 4B33 Misfire detection counter, cylinder 7
+12 4B34 Misfire detection counter, cylinder 8
+12 4B35 Misfire detection counter, cylinder 9
+12 4B40 Misfire detection counter, cylinder 10
+12 4B41 Misfire detection counter, cylinder 11
+12 4B42 Misfire detection counter, cylinder 12
+12 4B50 Cylinder-specific angular acceleration, cylinder 1
+12 4B51 Cylinder-specific angular acceleration, cylinder 2
+12 4B52 Cylinder-specific angular acceleration, cylinder 3
+12 4B53 Cylinder-specific angular acceleration, cylinder 4
+12 4B54 Cylinder-specific angular acceleration, cylinder 5
+12 4B55 Cylinder-specific angular acceleration, cylinder 6
+12 4B56 Cylinder-specific angular acceleration, cylinder 7
+12 4B57 Cylinder-specific angular acceleration, cylinder 8
+12 4B64 Cylinder-specific angular acceleration, cylinder 9
+12 4B65 Cylinder-specific angular acceleration, cylinder 10
+12 4B66 Cylinder-specific angular acceleration, cylinder 11
+12 4B67 Cylinder-specific angular acceleration, cylinder 12
+12 4C5B Exhaust gas calculated temperature [celsius]
+12 541D External charge detected during sleep phase
+12 541E External charging active
+12 5421 Voltage requirement, 12V basis [volts]
+12 5422 Reference point for the voltage requirement, 12V basis
+12 5433 Oxygen storage capacity of catalyst 1, bank 1
+12 5434 Oxygen storage capacity of catalyst 1, bank 2
+12 5441 Lambda offset, sensor 1, bank 2
+12 5442 Injection current, maximum fuel mass flow of injectors
+12 5443 Information about motoring out
+12 5444 Soot mass in the gasoline particulate filter, bank 1
+12 5445 Soot mass in the gasoline particulate filter, bank 2
+12 5446 Adapted ash mass in the gasoline particulate filter, bank 1
+12 5447 Adapted ash mass in the gasoline particulate filter, bank 2
+12 5448 Adapted total loading of the gasoline particulate filter, bank 1
+12 5449 Adapted total loading of the gasoline particulate filter, bank 2
+12 5452 Oil level minimum detection, last level, flash-resistant [millimeters]
+12 5457 Key refill quantity [liters]
+12 5458 Refill quantity for the engine oil
+12 5463 Low fuel pressure sensor, raw fuel pressure value [kilopascal]
+12 5476 48V on-board network status
+12 5477 48V on-board network status relay
+12 547A 48V battery state of charge [percent]
+12 547B 48V battery voltage [volts]
+12 547C 48V battery current [amps]
+12 547E 48V electrical system discharge protection
+12 547F 48V on-board network generator current [amps]
+12 5480 48V on-board network generator voltage [volts]
+12 5481 48V on-board network discharge power, long drive [watts]
+12 5482 48V on-board network discharge power, medium drive [watts]
+12 5483 48V on-board network discharge power, short drive [watts]
+12 5484 48V on-board network charging power, medium [watts]
+12 5485 48V on-board network power, short drive [watts]
+12 5486 Crankshaft position at the start command [degrees]
+12 5489 Extrapolated remaining distance of the spark plug set [kilometers]
+12 548A Generator diagnosis status, extended
+12 549E Water injection metering valve duty cycle [percent]
+12 549F Water injection engine shut-off valve
+12 54A0 Water injection vent valve [percent]
+12 54A1 Water injection target water mass flow, both banks [kilogramsPerHour]
+12 54A2 Water injection relative water pressure [kilopascal]
+12 54A3 Water injection frost counter, water pressure sensor
+12 54A7 Water level of the water control device [percent]
+12 54A8 Available water in the water control device [liters]
+12 54B6 Simulated mean temperature of the gasoline particulate filter, bank 1 [celsius]
+12 54B7 Measured temperature before the gasoline particulate filter [celsius]
+12 54B8 Measured temperature after the gasoline particulate filter [celsius]
+12 54BF Simulated pressure after the gasoline particulate filter, bank 1 [kilopascal]
+12 54C0 Ventilation valve actuation counter
+12 54C2 Engine shut-off valve actuation counter
+12 54C4 Dosing valve 1 actuation counter
+12 54C6 Dosing valve 2 actuation counter
+12 550B Current fuel viscosity
+12 550D Alcohol percentage in the fuel [percent]
+12 550E Injection counter current reading since the very beginning
+12 550F Shutdown time, 32-bit [seconds]
+12 5511 Air mass flow participating in combustion [kilogramsPerHour]
+12 5512 Ambient temperature [celsius]
+12 5513 Ambient temperature, unfiltered [celsius]
+12 5514 Ambient temperature, physical raw value [celsius]
+12 5515 Engine temperature at the first start of the driving cycle, linear [celsius]
+12 5516 Maximum engine temperature reached [celsius]
+12 5517 Minimum engine temperature reached [celsius]
+12 5518 Minimum raw value of the intake air temperature [celsius]
+12 5519 Maximum raw value of the intake air temperature [celsius]
+12 551A Model-calculated maximum intake air temperature [celsius]
+12 552E Status of frictional connection in monitoring function
+12 5531 Coordinated target torque at the wheel [newtonMeters]
+12 5532 Linear acceleration [metersPerSecondSquared]
+12 5533 Acceleration of the secondary axis [metersPerSecondSquared]
+12 5534 Status emergency running of the entire engine
+12 5536 Status clutch K0
+12 5537 Electric motor speed
+12 553A Acceleration of the primary axis [metersPerSecondSquared]
+12 553B Target wheel torque from accelerator pedal request [newtonMeters]
+12 553C Torque limitation status
+12 5541 Actual gear in the monitoring function from gear sensor
+12 5549 Additional energy storage voltage [volts]
+12 554B Irregular combustion event counter
+12 5559 Crankcase ventilation pressure, measured [kilopascal]
+12 5562 Target eccentric angle VVT [degrees]
+12 556F Additional energy storage state of charge [percent]
+12 5571 Additional energy storage temperature [celsius]
+12 5572 Additional energy storage current [amps]
+12 5578 Estimated soot loading factor
+12 5582 Ash influence, bank 2
+12 5583 Soot mass in the particulate filter, bank 2
+12 5584 Differential pressure after the particulate filter, bank 2 [kilopascal]
+12 5585 Raw ADC voltage, bank 2 [millivolts]
+12 5586 Filtered differential pressure at the gasoline particulate filter, bank 2 [kilopascal]
+12 5588 Adjusted raw differential pressure value, particulate filter bank 2 [kilopascal]
+12 558B Adapted ash mass in the particle filter
+12 558C Adapted total loading of the particle filter
+12 558F Engine operating hours [hours]
+12 5598 Adapted ash mass in the particulate filter, bank 2
+12 5599 Adapted total loading of the particulate filter, bank 2
+12 559C Raw position of lower mechanical stop, electric wastegate, closed, bank 2 [millimeters]
+12 559D Raw position of upper mechanical stop, electric wastegate, flap open, bank 2 [millimeters]
+12 559F Operating status of electrical wastegate bank 2
+12 55A4 Counter of estimated burn-free spark plug soot processes
+12 55A5 Roughly estimated spark plug temperature [celsius]
+12 55A7 Status of wake-up terminal 15
+12 55A8 Status terminal 15-3
+12 55A9 Status of supply voltage load ignition
+12 55AA Status supply voltage load terminal 15, load 1
+12 55AB Status supply voltage load terminal 15, load 2
+12 55AC Status supply voltage load terminal 15, load 3
+12 55C8 Temperature sensor before the gasoline particulate filter, bank 1 [celsius]
+12 55C9 Raw voltage of the temperature sensor before the gasoline particulate filter, bank 1 [millivolts]
+12 55CB Temperature sensor before the gasoline particulate filter, bank 2 [celsius]
+12 55CC Raw voltage of the temperature sensor before the gasoline particulate filter, bank 2 [millivolts]
+12 55CE Temperature sensor after the gasoline particulate filter, bank 1 [celsius]
+12 55CF Raw voltage of the temperature sensor after the gasoline particulate filter, bank 1 [millivolts]
+12 55D1 Temperature sensor after the gasoline particulate filter, bank 2 [celsius]
+12 55D2 Raw voltage of the temperature sensor after the gasoline particulate filter, bank 2 [millivolts]
+12 5607 Actual speed
+12 5608 Supply voltage [volts]
+12 5609 Power consumption [amps]
+12 560A Temperature on the electronics [celsius]
+12 5615 Status learning process misfire detection
+12 5616 Temperature difference of the respective cooling demand
+12 5617 Temperature difference of the respective cooling demand when switching off
+12 5618 Filtered fuel flow [percent]
+12 5621 Rail pressure corrected by the learned sensor offset [bars]
+12 5624 Current output ignition angles [degrees]
+12 5626 Actual exhaust spread, bank 2 [degrees]
+12 5627 Actual intake spread, bank 2 [degrees]
+12 5629 Air mass flow air mass meter, 16-bit, bank 2 [kilogramsPerHour]
+12 562A Intake air temperature, linear and converted, bank 2 [celsius]
+12 562C Basic electrical system generator voltage [volts]
+12 562D Basic electrical system generator power [amps]
+12 562E Basic electrical system producer status
+12 562F Basic electrical system converter current [amps]
+12 5634 Engine computer supply voltage [millivolts]
+12 563B Current ideal air-fuel ratio
+12 5640 Actual lambda from probe
+12 5642 Torque reserve [newtonMeters]
+12 5643 Torque of torque adaptation
+12 564F Internal gear, including neutral and reverse
+12 5652 Status bit whether intelligent alternator control high active
+12 5653 Status bit whether intelligent alternator control medium is active
+12 5655 Default generator target voltage, output value [volts]
+12 5656 Fuel volume flow
+12 5658 Filtered rail pressure actual value, absolute pressure [bars]
+12 5665 Output duty cycle for the controller [percent]
+12 56A5 Lithium-ion starter battery voltage cell 1 [volts]
+12 56A6 Lithium-ion starter battery voltage cell 2 [volts]
+12 56A7 Lithium-ion starter battery voltage cell 3 [volts]
+12 56A8 Lithium-ion starter battery voltage cell 4 [volts]
+12 56A9 Lithium ion starter battery, cell balancing status
+12 56AA Lithium-ion starter battery, degree of cell imbalance
+12 56AB Lithium ion starter battery - deep discharge status, single cell
+12 56AC Lithium-ion starter battery, maximum permissible discharge current [amps]
+12 56AD Lithium-ion starter battery, maximum permissible charging current [amps]
+12 56AE Lithium-ion starter battery, nominal voltage of the storage unit [volts]
+12 56AF Lithium-ion starter battery, internal resistance quality value [milliohms]
+12 56B6 Average of the pressure sensor values of all existing pressure sensors [kilopascal]
+12 56B8 Pressure sensor diagnosis status
+12 56C1 Target rail pressure control, 56C1 [bars]
+12 56C2 Filtered rail pressure actual value from CAN, absolute pressure [bars]
+12 56D5 Voltage behind the injection/ignition relay [volts]
+12 56D7 Fuel rail pressure [bars]
+12 56DA Pressure value of the crankcase differential pressure sensor [kilopascal]
+12 56DB Crankcase differential pressure sensor voltage [millivolts]
+12 56DD Difference between pressure value sensor and model [kilopascal]
+12 56E0 Adapted crankcase ventilation pressure [kilopascal]
+12 56E1 Output duty cycle for the controller, 56E1
+12 56ED Pole voltage of the energy storage [volts]
+12 56EE Current of the energy storage [amps]
+12 56EF Energy storage temperature [celsius]
+12 56F0 State of charge of the energy storage [percent]
+12 56F1 State of charge quality value of the energy storage [percent]
+12 56F2 Cell voltage, cell 1 [volts]
+12 56F3 Cell voltage, cell 2 [volts]
+12 56F4 Cell voltage, cell 3 [volts]
+12 56F5 Cell voltage, cell 4 [volts]
+12 56F6 Cell voltage, cell 5 [volts]
+12 56F7 Cell voltage, cell 6 [volts]
+12 56FA Maximum permissible vehicle acceleration [metersPerSecondSquared]
+12 5700 Desired transmission input torque, main drive axle, without dynamic filtering [newtonMeters]
+12 5705 Assembly mode currently active
+12 5717 Actual transmission input torque, combustion engine [newtonMeters]
+12 5734 Status of transmission interventions via CAN
+12 5738 Low-pass filtered intake manifold pressure [kilopascal]
+12 573A Intake manifold target differential pressure [kilopascal]
+12 573C Differential pressure before throttle, start to end of dynamic test [kilopascal]
+12 575F Relative state of charge
+12 5761 Clutch temperature
+12 5763 Actual physical value [celsius]
+12 5769 Target stroke adjustment [millimeters]
+12 576A Raw position of upper mechanical stop, electric wastegate, flap open [millimeters]
+12 576B Raw position of lower mechanical stop, electric wastegate, closed [millimeters]
+12 5773 Ash influence
+12 5774 Soot mass in the particle filter
+12 5775 Altitude correction factor [degrees]
+12 5781 Voltage of rear cat sensor lambda
+12 5784 Operating time since the last successful regeneration [seconds]
+12 5788 Electric fan target speed from heat management [percent]
+12 578C Raw temperature of intake air temperature sensor 3 [celsius]
+12 578D Machine output current [amps]
+12 579B Temperature in the particulate filter, bank 1 [celsius]
+12 579E Temperature in the particulate filter, bank 2 [celsius]
+12 57A0 Reference torque for misfire detection [percent]
+12 57A1 Target air mass flow [kilogramsPerHour]
+12 57A3 Total reflex starts at the last starter exchange
+12 57A4 Total number of starts at the last starter exchange
+12 57A9 Raw pressure value, gasoline particulate filter pressure sensor [kilopascal]
+12 57AD Air mass flow air mass meter, corrected and filtered, for flow controller difference [kilogramsPerHour]
+12 57AE Target speed electric fan heat management default [percent]
+12 57B4 Target speed of electric water pump for turbocharger bearing housing cooling [rpm]
+12 57B5 Generator speed [rpm]
+12 57C1 Boost pressure from the sensor, average [kilopascal]
+12 57C3 Engine oil temperature, alternate [celsius]
+12 57C9 Raw voltage of the gasoline particulate filter pressure sensor, ADC [millivolts]
+12 57CA Intake manifold pressure from the manifold pressure sensor [kilopascal]
+12 57D0 Filtered pressure difference, ambient minus intake manifold [kilopascal]
+12 57D1 Pressure at the suction jet pump [kilopascal]
+12 57D2 Ejector pump pressure, raw value [kilopascal]
+12 57DB Target intake manifold pressure [kilopascal]
+12 57E1 Relative fuel mass [percent]
+12 57E3 Time since the last refueling [minutes]
+12 57F0 Operating status of the electrical wastegate
+12 57F5 Average of measured air mass meter values for mass flow diagnosis at idle, LL
+12 57FB Intake camshaft adjuster duty cycle, bank 1 [percent]
+12 57FE Output duty cycle for the tank ventilation valve [percent]
+12 5800 Time counter from end of start [seconds]
+12 5801 Barometric pressure, second reading [kilopascal]
+12 5802 Lambda control flags
+12 5803 Lambda control code 2
+12 5804 Relative air charge [percent]
+12 5805 Engine coolant temperature [celsius]
+12 5806 Lambda correction [percent]
+12 5807 Factor from lambda control adaptation for bank 1
+12 5808 Lambda controller output, bank 2
+12 5809 Total lambda adaptation, bank 2
+12 580A Sensor temperature [celsius]
+12 580B Intake manifold absolute pressure [kilopascal]
+12 580C Engine speed in 40 rpm steps [rpm]
+12 580E Firing angle cylinder 1 [degrees]
+12 580F Intake air temperature [celsius]
+12 5811 Relative engine oil level above minimum [liters]
+12 5812 Air mass meter flow, air mass meter [kilogramsPerHour]
+12 5813 Engine load [percent]
+12 5814 Accelerator pedal demand [percent]
+12 5815 Battery voltage [volts]
+12 5816 Lambda target
+12 5817 Ambient temperature [celsius]
+12 5818 Air mass flow [kilogramsPerHour]
+12 5819 Engine speed per firing interval [rpm]
+12 581A Intake valve opening angle relative to gas exchange top dead center [degrees]
+12 581B Target angle of intake camshaft opening [degrees]
+12 581C Exhaust valve closing angle relative to gas exchange top dead center [degrees]
+12 581D Target angle of exhaust camshaft closing [degrees]
+12 581E Intake air temperature, linear and converted [celsius]
+12 5820 Status of terminal 15
+12 5821 Control unit temperature [celsius]
+12 5823 Shutdown time [seconds]
+12 5824 Electric motor error code
+12 5825 Voltage [volts]
+12 5826 Throttle valve angle from potentiometer 1 [percent]
+12 5827 Duty cycle for lambda probe heating [percent]
+12 5828 Duty cycle for lambda probe heating, bank 2 [percent]
+12 5829 Normalized heating output of the lambda probe behind catalyst
+12 582A Normalized heating output of lambda probe 2 behind catalyst
+12 582B Torque consumption of the converter via CAN [percent]
+12 582C Lambda 2
+12 582D Correction value of the wide-range lambda sensor voltage before catalyst [volts]
+12 582E Modeled transmission oil temperature at the converter outlet, 8HP [celsius]
+12 582F Catalyst temperature [celsius]
+12 5830 Dynamic value of the wide-range lambda sensor
+12 5831 Dynamic value of the wide-range lambda sensor, bank 2
+12 5832 Engine state code
+12 5833 Oil measurement status
+12 5834 Ambient pressure from sensor [kilopascal]
+12 5836 Engine speed change per second
+12 5837 Target rail pressure control [bars]
+12 5838 Relative torque for misfire detection [percent]
+12 5839 Throttle safety fuel cut
+12 583A Intake air temperature at start [celsius]
+12 583B Fuel tank level #2
+12 583C Battery voltage recorded by the analog-to-digital converter [volts]
+12 583D Operating hours counter [minutes]
+12 583E Throttle valve angle target, relative to bottom stop [percent]
+12 583F Throttle valve angle target value, based on lower stop [percent]
+12 5840 Throttle angle of the emergency air position [percent]
+12 5841 Temperature control unit voltage [volts]
+12 5843 Engine start request
+12 5844 Generator 1 chip temperature [celsius]
+12 5845 Probe voltage before catalyst, wide-range lambda probe, ADC value [volts]
+12 5846 Accelerator pedal sensor 1 voltage [volts]
+12 5847 Accelerator pedal sensor 2 voltage [volts]
+12 5848 Probe voltage before catalyst, wide-range lambda probe, bank 2, ADC value [volts]
+12 5849 Lambda probe voltage behind the catalytic converter [volts]
+12 584A Current status of the electric machine
+12 584B Lambda probe voltage behind the catalyst, bank 2 [volts]
+12 584C Voltage throttle valve potentiometer 2 [volts]
+12 584D Mass flow of tank ventilation into the intake manifold [kilogramsPerHour]
+12 584E Voltage throttle valve potentiometer 1 [volts]
+12 584F Environmental condition error
+12 5850 Coolant temperature sensor signal voltage [volts]
+12 5851 Intake air temperature sensor 2 voltage [millivolts]
+12 5852 Battery power from the battery sensor [amps]
+12 5853 Battery voltage (battery sensor) [volts]
+12 5854 Battery temperature from battery sensor [celsius]
+12 5855 Fast lambda correction factor
+12 5856 Fast average of the lambda control factor bank 2 (+1)
+12 5858 Throttle position relative to lower stop [percent]
+12 5862 Target oil pressure [kilopascal]
+12 5866 Relative level of the engine oil
+12 5868 Status stand consumer registered part 1
+12 5869 Status stand consumer registered part 2
+12 586A Battery voltage [volts]
+12 586B Time at quiescent current 0.08 to 0.2 amps [minutes]
+12 586C Time at quiescent current 0.2 to 1 amps [minutes]
+12 586D Maximum frozen supply voltage [volts]
+12 586E Time at quiescent current above 1 amp [minutes]
+12 586F Engine oil pressure [bars]
+12 5870 Ambient pressure sensor voltage [volts]
+12 5871 Valve lift test counter
+12 5873 Lambda target at the lambda sensor location, bank 2
+12 5875 Engine drag control request
+12 5876 Unfiltered high pressure raw value, relative pressure [bars]
+12 5877 Variable valve timing motor rotor position [degrees]
+12 5878 Lambda integral correction
+12 587B Variable valve timing motor current target [amps]
+12 587C Period of the zero sensor signal [milliseconds]
+12 587D Status zeroing sensor
+12 587E Engine temperature reference value from model [celsius]
+12 587F Duty cycle electric fan [percent]
+12 5881 Actual gear
+12 5882 Engine starting temperature [celsius]
+12 5883 Knock voltage, cylinder 1 [volts]
+12 5885 Knock voltage, cylinder 2 [volts]
+12 5886 Knock voltage, cylinder 3 [volts]
+12 5887 Degree of utilization generator 1
+12 5888 Knock voltage, cylinder 4 [volts]
+12 5889 Lambda
+12 588A Lambda actual value bank 2
+12 588B Time after the start [seconds]
+12 588C Ceramic temperature of the wide-range lambda sensor [celsius]
+12 588F Ceramic temperature of the wide-range lambda sensor, bank 2 [celsius]
+12 5890 Engine radiator outlet coolant temperature [celsius]
+12 5891 Clutch motor torque actual value [newtonMeters]
+12 5892 Ambient minus brake booster pressure difference, sensor raw value [kilopascal]
+12 5894 Knock voltage, cylinder 5
+12 5895 Knock voltage, cylinder 6
+12 5896 Exhaust gas temperature behind main catalyst [celsius]
+12 5897 Exhaust gas temperature behind main catalyst, model, bank 2 [celsius]
+12 5898 Machine target voltage, default [volts]
+12 589A Duty cycle zero gear sensor [percent]
+12 589B Variable valve lift motor current too high
+12 589C Variable valve lift motor drive enabled
+12 589D Number of detected VVT position control errors
+12 589E Target eccentric angle VVT [degrees]
+12 589F Battery temperature [celsius]
+12 58A0 Discharge during quiescent current violation [ampereHours]
+12 58A2 Actual value of the eccentric angle VVT [degrees]
+12 58A3 Relative eccentric angle at the upper mechanical stop [degrees]
+12 58A4 Number of recognized VVT position control error warnings, irreversible
+12 58A5 Number of detected VVT position control error warnings, reversible
+12 58A6 Relative eccentric angle [degrees]
+12 58A7 Shutdown time from relative minute counter until engine start [minutes]
+12 58A8 Relative eccentric angle at the lower mechanical stop [degrees]
+12 58A9 Learned variable valve lift travel [degrees]
+12 58AA Adjustment range of the eccentric angle [degrees]
+12 58AB Throttle control output [percent]
+12 58AC Terminal voltage of the electric machine [volts]
+12 58AD Oxygen storage capacity of the catalyst
+12 58AE Period duration for air mass meter mass flow [milliseconds]
+12 58AF Fuel pump request index
+12 58B0 Adaptation step counter
+12 58B1 Spark duration, cylinder 1 [milliseconds]
+12 58B2 Spark duration, cylinder 2 [milliseconds]
+12 58B3 Spark duration, cylinder 3 [milliseconds]
+12 58B4 Spark duration, cylinder 4 [milliseconds]
+12 58B7 Current brake pressure [kilopascal]
+12 58B9 Validated accelerator pedal voltage [volts]
+12 58BA Crank torque [newtonMeters]
+12 58BB Variable valve timing motor current [amps]
+12 58BD Status error overload VVT1
+12 58BF Memory power failure status
+12 58C0 Estimated variable valve lift drive temperature [celsius]
+12 58C1 Cylinder segment time in microseconds
+12 58C5 Brake torque sender status
+12 58C7 Stability control status
+12 58C8 Idle integral torque correction [percent]
+12 58C9 Variable valve lift motor mode
+12 58CA Idle ignition torque correction [percent]
+12 58CB Total thermal load of the VVT
+12 58CC Torque loss monitoring [percent]
+12 58CD Voltage behind VVT motor relay [volts]
+12 58CE Switch status word
+12 58D1 Engine temperature when switched off [celsius]
+12 58D2 Damper target in degrees
+12 58D3 Actual damper value in degrees
+12 58D4 Start condition for frictional connection fulfilled
+12 58D5 Intake air temperature, sensor 1 [celsius]
+12 58D6 Oxygen sensor 2 lean-to-rich time [seconds]
+12 58D8 Throttle valve angle difference, target minus actual value [percent]
+12 58D9 Throttle return spring test step counter
+12 58DA Coordinated torque for filling [percent]
+12 58DB Emission-relevant misfires, all cylinders
+12 58DC Interval counter for emissions-related misfires
+12 58DD Boost pressure raw value [kilopascal]
+12 58DE Voltage pressure sensor before throttle valve [volts]
+12 58DF Oxygen sensor 2 rich-to-lean time [seconds]
+12 58E4 Actual operating mode
+12 58E5 Filtered spark burning time cylinder 1 [milliseconds]
+12 58E6 Filtered spark burning time cylinder 2 [milliseconds]
+12 58E7 Filtered spark burning time cylinder 3 [milliseconds]
+12 58E8 Filtered spark burning time cylinder 4 [milliseconds]
+12 58E9 Supply voltage electric water pump [volts]
+12 58EA Actual speed electric water pump [rpm]
+12 58EC Electronics temperature electric water pump [celsius]
+12 58ED Current consumption electric water pump [amps]
+12 58EE Modeled ambient temperature [celsius]
+12 58EF Filtered rail pressure actual value, absolute [bars]
+12 58F0 Unfiltered rail pressure actual value, absolute [bars]
+12 58F2 Duty cycle quantity control valve [percent]
+12 58F3 Low side fuel pressure [bars]
+12 58F4 Voltage fuel low pressure sensor in 1 ms grid [volts]
+12 58F5 Variable valve lift diagnostic voltage [volts]
+12 58F6 Target voltage of the VVT position controller [volts]
+12 58F7 Variable valve timing current
+12 58F8 Electric motor thermal limit counter
+12 58F9 Alternator interface code
+12 58FA Purge adaptation factor
+12 58FB Delta probe offset master control
+12 58FF Unknown environmental condition
+12 5902 Filtered spark burning time cylinder 5 [milliseconds]
+12 5903 Filtered spark burning time cylinder 6 [milliseconds]
+12 5906 Target speed water pump [rpm]
+12 5909 Minimum frozen supply voltage [volts]
+12 590F Status of fault memory entry without critical dual-mass flywheel fault
+12 5910 Set speed of electric water pump [rpm]
+12 5911 Set speed of electric water pump for electric machine and motor electronics cooling [rpm]
+12 5912 Electric pump target, charge air cooling [rpm]
+12 5913 Status of electric pump turbocharger
+12 5915 Status electric pump charge air cooling
+12 5916 Relative state of charge of the low-voltage battery [percent]
+12 5917 Voltage converter status
+12 5918 Utilization of the voltage converter [percent]
+12 5927 Electric wastegate position, 0 closed, 100 open [percent]
+12 5928 Electric wastegate 2 position, 0 closed, 100 open [percent]
+12 592A Engine speed, high resolution [rpm]
+12 592D Crankshaft angular offset when starting the engine [degrees]
+12 592E Engine stop position [degrees]
+12 5938 Ethanol content, raw value from the sensor
+12 5939 Ethanol content at the injection valve
+12 593A Total mass of gasoline and alcohol in the oil
+12 593B Gear sensor error message
+12 5940 Actual gear from the gear sensor
+12 5941 Gear sensor position, X, beta direction [degrees]
+12 5942 Gear sensor position, Y, beta direction [degrees]
+12 5945 Number of VVT emergency runs until replacement
+12 5946 Number of VVT emergency runs
+12 5948 Fuel mixture correction factor for injection time
+12 5949 Fuel tank level, left half [liters]
+12 594A Fuel tank level, right half [liters]
+12 594B Fuel pump control duty cycle [percent]
+12 594C Fuel temperature, sensor, model or fixed substitute value [celsius]
+12 594F Actual speed [rpm]
+12 5950 Actual power consumption [amps]
+12 5951 Actual operating voltage [volts]
+12 5952 Actual temperature [celsius]
+12 5955 Voltage behind ignition / injection relay [volts]
+12 5956 Pressure difference, ejector pump to environment [kilopascal]
+12 5957 Engine room temperature [celsius]
+12 5958 Component temperature, raw value [celsius]
+12 595E Air mass meter mass flow, bank 2 [kilogramsPerHour]
+12 595F Period duration for mass flow from air mass meter, bank 2 [milliseconds]
+12 5960 Actual value of the stroke adjustment [millimeters]
+12 5967 Normalized heating output of the lambda probe behind catalyst
+12 5968 Normalized heating output of lambda probe behind catalyst, bank 2
+12 5969 Oxygen storage capacity of the catalyst
+12 596A Oxygen storage capacity of the catalyst, bank 2
+12 5973 Delta probe offset master control [seconds]
+12 597C Delta probe offset master control, bank 2
+12 597D Exhaust mass flow [kilogramsPerHour]
+12 597F Battery power [amps]
+12 5981 Voltage converter current [amps]
+12 5982 Control of stand consumers
+12 5986 Energy status for terminal control
+12 598A Output current of the electric machine [amps]
+12 598B Total fuel adaptation, filling + mixture, bank 1 [percent]
+12 598C Total fuel adaptation, filling + mixture, bank 2 [percent]
+12 598F Mass flow from air mass meter 1 [kilogramsPerHour]
+12 59A3 Day of the last battery change
+12 59A5 Quality value of the actual capacity [ampereHours]
+12 59A7 Terminal voltage [volts]
+12 59A8 Current temperature of the energy storage [celsius]
+12 59AB Quality value of the state of health [percent]
+12 59AC Basic electrical system energy storage state of charge [percent]
+12 59AD Basic electrical system energy storage state of charge quality value [percent]
+12 59AE Internal resistance of the energy storage [milliohms]
+12 59AF Quality value of the internal resistance [milliohms]
+12 59B3 Total discharge of the energy storage
+12 59B4 Basic electrical system deep discharge battery sensor
+12 59B6 Total duration of total discharges
+12 59BD Average camshaft rotation angle [degrees]
+12 59BE Exhaust camshaft angular offset, fine adaptation [degrees]
+12 59BF Intake camshaft angular offset, reference adaptation [degrees]
+12 59C0 Exhaust camshaft angular offset, reference adaptation [degrees]
+12 59C2 Angle correction counter on VVT temperature overload
+12 59CB Total gear ratio
+12 59D1 Maximum clutch speed [rpm]
+12 59D2 Stepper motor position
+12 59D4 Intake air temperature before throttle valve [celsius]
+12 59DD Engine run time counter since end of start, whole control unit cycle [seconds]
+12 59E3 Throttle air mass flow from measured lambda and mean target fuel mass [kilogramsPerHour]
+12 59E8 Rail pressure sensor voltage, mean [volts]
+12 59EB Vehicle speed at front or rear axle or at center of gravity [kilometersPerHour]
+12 59F1 Actual value of the exhaust spread [degrees]
+12 59F3 Actual inlet spread [degrees]
+12 59F5 Target exhaust spread, variable camshaft control [degrees]
+12 59F6 Minimum permitted absolute state of charge of the HV battery [percent]
+12 59F7 Target inlet spread, variable camshaft control [degrees]
+12 59FA Ignition angle [degrees]
+12 59FC Ignition angle output [degrees]
+12 59FD Target ignition angle from torque intervention [degrees]
+12 5AC3 Fuel pressure [bars]
+12 6318 Actual value of the electric fan [percent]
+12 631C Control value of electric water pump for charge air cooler, bank 2 [rpm]
+12 631D Control value of electric water pump for 48V component cooling [rpm]
+12 6320 Control value of the dual-clutch transmission shut-off valve [percent]
+12 64B5 Output manipulated variable of the recirculating air valve [percent]
+12 6518 Electric fan target [percent]
+12 DE9C Accelerator pedal position [percent]
+12 F150 Engine diagnostic index

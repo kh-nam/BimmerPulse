@@ -38,7 +38,7 @@ class ProbeViewModelTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
-    /** Answers synchronously, so no virtual-time handling is needed. */
+    /** Answers synchronously, so no virtual-time handling is needed. The car stands: 010D always reports 0 km/h. */
     private class FakeAdapter(var responder: (String) -> String?) : BluetoothDataSource {
         private val data = MutableSharedFlow<String>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
         val sent = mutableListOf<String>()
@@ -50,7 +50,8 @@ class ProbeViewModelTest {
         override suspend fun disconnect() {}
         override suspend fun sendCommand(command: String): Boolean {
             sent.add(command)
-            responder(command)?.let { data.tryEmit(it) }
+            val reply = if (command == "010D") "41 0D 00\r\r>" else responder(command)
+            reply?.let { data.tryEmit(it) }
             return true
         }
     }
@@ -346,7 +347,12 @@ class ProbeViewModelTest {
 
         val state = viewModel.uiState.value
         assertEquals(listOf("1003 -> 50"), state.foundDids)
-        assertEquals(listOf("221002", "221003", "221004"), adapter.sent)
+        // Besides the DIDs there is only the speed check, which may set standard addressing but never resets.
+        assertEquals(
+            listOf("221002", "221003", "221004"),
+            adapter.sent.filterNot { it == "010D" || it.startsWith("AT") }
+        )
+        assertFalse("${adapter.sent}", "ATZ" in adapter.sent)
         assertFalse(state.isScanning)
         assertTrue(logText().contains("SCAN start 221002..221004"))
         assertTrue(logText().contains("SCAN end outcome=COMPLETED scanned=3 found=[1003]"))

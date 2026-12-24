@@ -22,7 +22,8 @@
 8. **TPMS 4륜 공기압 & 온도** (BMW UDS Mode 22 - FL, FR, RL, RR)
 9. **12V 배터리 전압** (표준 / UDS)
 
-> 현황(3-7): 4~8번의 BMW UDS 항목은 이 어댑터에서 읽히지 않아 보류. 표준 PID로 가능한 추가 센서: 부스트(MAP-기압), 연료 레일 압력, 엔진 부하, 토크.
+> 현황(3-17): 새 어댑터(vLinker BM+)에서 BMW ECU가 응답한다. 4·5·8번의 DID 후보가 있고 실차 확인 대기. (3-7의 "읽히지 않아 보류"는 이전 클론 어댑터 기준.)
+> 표준 PID로 가능한 추가 센서: 부스트(MAP-기압), 연료 레일 압력, 엔진 부하, 토크.
 > 3-10에서 흡기온·외기온·스로틀·페달·점화시기·연료량·촉매 온도·연료 보정(단기/장기)·람다·절대 부하·가동 시간·토크(%) 게이지 추가.
 
 ---
@@ -72,7 +73,7 @@
 | 12 | 매니페스트 권한 정리 (위치 권한) | |
 | 13 | PRD F-2 기기 검색/페어링/BLE | |
 | 15 | NUL 문자/헤더 ON 상태에 대한 견고성 | |
-| 16 | 주행 중(`010D`≠0) DID 스캔 차단 | 안전 |
+| 16 | ~~주행 중(`010D`≠0) DID 스캔 차단~~ | **완료(3-17)**: `BMW scan`, 수동 스캔, `Auto recon` |
 | - | 테마(MaterialTheme 미적용), 제목 "v1.0 (Step 1)", IME 패딩, PRD 임계값 등 | |
 
 (번호는 리뷰 당시 항목 번호이며, 1~4, 6, 14는 3-2에서 완료.)
@@ -169,6 +170,7 @@
 
 **5) BMW 전용 DID: 이번에도 전부 NO DATA**
 - 6F1 확장 주소로 ECU `0x12/0x18/0x10/0x40` × `224300`, `22F186`, `ATAT0 + ATSTFF`(약 1 s 대기)에서도 NO DATA(100~140 ms 만에 종료 → 대기 시간 문제 아님). 수신 필터 없는 변형(`ATCM000/ATCF000`, 0x12)도 NO DATA. 3-5의 B58 후보 DID 15개(`224300`…`225881`)도 전부 NO DATA. (이전 로그: 물리 `7E0/7E1`의 UDS 22는 `7F 22 11`.)
+- **(2026-12-24 갱신: vLinker에서는 같은 요청에 ECU가 응답 → 원인은 ②로 보임, 3-17)**
 - 해석(미확정, 둘 중 하나 또는 둘 다): ① OBD 포트 게이트웨이가 BMW 진단 계층을 막음 ② 클론이 `ATCEA`를 실제로 처리하지 못함. 이 로그만으로는 구분 불가.
 - **방침**: 이 어댑터로 DID를 더 파지 않는다. 계속하려면 정품 ELM327 v1.4b 이상 또는 OBDLink 계열로 같은 recon을 돌려 ①/②를 가른다. 그 전까지 3-5의 DID 표는 **미검증** 상태 유지, 코드에 공식을 넣지 않는다. 이전 §2의 오일/변속기 오일/TPMS/BMW 부스트 목표는 이 때문에 보류.
 
@@ -338,6 +340,40 @@
 - **적용** (`ui/common/KeepScreenOn.kt`의 `KeepScreenOnEffect`): 대시보드 화면에서만 `View.keepScreenOn`을 설정에 따라 켠다. Settings, OBD adapter 선택, 대시보드 편집, 진단 화면으로 가거나 앱이 백그라운드로 가면 해제.
 - 테스트: 요구사항만 받은 별도 에이전트가 저장소 5건, ViewModel 13건 추가(구현 전 12건이 의도한 이유로 실패하는 것 확인). 단위 테스트 394건 통과. 에뮬레이터에서 `dumpsys power`의 WindowManager 웨이크락으로 확인: 켜면 대시보드에서만 잡히고 Settings/선택 화면/홈에서는 없음, 끄면 없음, 앱 재시작 후에도 설정 유지. **화면 적용(웨이크락)은 자동 테스트 없음.**
 
+### 3-17. vLinker BM+ 첫 실차 로그와 BMW DID 스캔 확장 (2026-12-24 로그, 12-25 코드 / **스캔은 실차 확인 전**)
+**1) 로그 결과** (`bimmerpulse-20261224-160910.log`, 16:18 정찰 248개 명령 전부 응답)
+- 어댑터 `vLinker BM-Android`, `ATZ` → `ELM327 v2.2`, `ATDP` → `AUTO, ISO 15765-4 (CAN 11/500)`, `ATDPN` → `A6`.
+- 6F1 확장 주소가 처음으로 응답: `22F186` → `0x10/0x12/0x18/0x40` 모두 `62 F1 86 01`. 클론에서는 전부 NO DATA였으므로 게이트웨이가 아니라 **클론이 원인**으로 보인다.
+- 3-5의 B58 후보 DID 16개는 DME(`0x12`)가 전부 `7F 22 31`(모르는 DID).
+- `0x18`의 `224300`은 7바이트 응답인데 첫 프레임만 도착 → 확장 주소용 flow control을 직접 정의해야 한다(ELM327 데이터시트 "Using CAN Extended Addresses": `ATFCSD`에 ECU 주소 바이트 포함).
+- 4 PID 한 사이클 평균 516 ms(클론 973 ms). 연결 직후 첫 `0100`은 `UNABLE TO CONNECT`, 재시도는 성공.
+
+**2) DID 후보: OBDb** (github.com/OBDb, CC BY-SA 4.0, **비공식·미검증**). 전부 `22` 읽기이며 write나 세션 변경은 필요 없는 것으로 적혀 있다.
+| 값 | ECU | DID | OBDb 환산(미검증) |
+| :--- | :--- | :--- | :--- |
+| 엔진 오일 온도 | `0x18` | `DA25` | 16bit(signed) - 48 °C |
+| 변속기 오일 온도 | `0x18` | `DA12` | 16bit - 48 °C |
+| 타이어 FL/FR/RL/RR | `0x29` | `DC98/DC99/DC9A/DC9B` | 데이터 바이트 5-6: 압력 /1000 bar, 바이트 7: 온도 °F (2019년 이후) |
+- `app/src/main/resources/bmw_known_dids.txt`: 2019-2024년식용 821개(ECU 13개). 하이브리드 전용 ECU와 주행거리·VIN은 제외. **배포 시**: 출처 표기와 동일 조건(CC BY-SA) 의무가 있고, OBDb는 제품 출시 전 연락을 요청한다.
+
+**3) 코드**
+- `BmwDidScanner`: ATZ 초기화 + `0100` 확인(최대 2회) → ECU별 `ATST64, ATH1, ATSH6F1, ATCEAxx, ATCRA6xx` + `ATFCSH6F1, ATFCSDxx300000, ATFCSM1` → `22xxxx`. 어떻게 끝나도 기본 주소로 복원. 주소 설정이 거부되면 중단, flow control만 거부되면 경고 후 계속.
+- `BmwDidResponse`: 헤더 ON 응답 해석(다중 프레임 결합, 뒷부분이 없으면 incomplete, `7F 22 78` 처리).
+- 이어하기: 대상·범위별 진행 상황을 `scan_progress` DataStore에 DID마다 저장. **마지막으로 실제 응답(긍정/부정)을 받은 DID 다음부터** 계속하므로 시동 OFF 구간의 NO DATA는 읽은 것으로 치지 않는다.
+- 화이트리스트: `ATFCSH6F1`, `ATFCSM0/1`, `ATFCSD<알려진 ECU>300000`만 추가. `ATFCSD`는 버스에 나가는 바이트라 "계속 보내라" 한 가지로 고정.
+- 테스트: 요구사항만 받은 별도 에이전트가 91건 추가(구현 전 81건 실패 확인). 단위 테스트 668건 통과. 에뮬레이터(Mock)에서 중지 → 강제 종료 → 이어하기 확인. Mock은 6F1 응답을 흉내 내지 않는다.
+- **원버튼 BMW scan** (`Diagnostics & Log` 맨 위, `AutoScanPlan`): `Known BMW values`(821) → 변속기 `0x18` `DA00`-`DAFF`(256) → 섀시 `0x29` `DB00`-`DCFF`(512), 합계 1589. `Start` → `Stop` → `Resume` → `Complete`.
+  - 중지·연결 끊김·앱 종료 뒤에는 멈춘 단계의 멈춘 위치부터. `Start over`는 확인 후 세 단계를 모두 지운다.
+  - ECU가 연속 20번 무응답이면 `0100`으로 차를 확인해서, 차가 답하면 그 ECU의 남은 DID를 건너뛰고(읽은 것으로 계산), 차가 답하지 않으면 멈춘다.
+  - 오일 온도·타이어 응답은 맨 위에 따로 표시. 수동 스캔은 아래 `Advanced` 영역으로 옮겼고 진행 상황은 같은 대상·범위끼리 공유한다.
+  - 테스트 63건을 별도 에이전트가 추가(구현 전 52건 실패 확인). 단위 테스트 731건 통과. 에뮬레이터(Mock)에서 중지 → 강제 종료 → `Resume` → `Complete` → `Start over` 확인. Mock은 BMW 요청에 헤더 없이 답해서 모든 ECU가 "건너뜀"이 된다.
+- **주행 중 스캔 차단** (`VehicleSpeed`): 차속(`010D`, 기본 주소)이 0이 아니거나 읽을 수 없으면 `BMW scan`, 수동 DID 스캔, `Auto recon`을 시작하지 않고, 도중에 그렇게 되면 멈춘다.
+  - DID 스캔은 시작 전과 DID 20개마다, `Auto recon`은 단계마다 확인한다. 그래서 출발한 뒤에도 다음 확인 전까지는 요청이 나간다(DID 스캔은 최대 20개, recon은 진행 중인 단계가 끝날 때까지).
+  - 수동 명령으로 직접 설정한 주소(`ATSH` 등)는 확인 뒤에 다시 보낸다. 단일 명령, `Supported PIDs`, 대시보드는 막지 않는다.
+  - 테스트 51건을 별도 에이전트가 추가(구현 전 45건 실패 확인), 단위 테스트 782건 통과. 에뮬레이터(Mock은 항상 주행 중)에서 `BMW scan`과 `Auto recon`의 시작 거부 확인. **Mock에서는 이제 스캔을 실행할 수 없다.**
+
+**4) 실차에서 확인할 것**: `BMW scan`의 `Start` → 위 표의 DID가 답하는지, 긴 응답이 끝까지 오는지, BimmerLink/iDrive 값을 Marker로 남겨 환산식 검증.
+
 ---
 
 ## 4. 현재 소스코드 구조
@@ -355,8 +391,8 @@ app/src/main/java/com/bimmerpulse/
  │    ├── filter/                   # CommandWhitelistFilter
  │    ├── parser/                   # ObdProtocolParser, ObdResponseFramer
  │    ├── repository/               # VehicleRepositoryImpl
- │    ├── probe/                    # DidScanner
- │    ├── settings/                 # DataStoreDashboardLayoutRepository, DataStoreConnectionSettingsRepository
+ │    ├── probe/                    # DidScanner(표준), BmwDidScanner/BmwDidResponse(6F1), KnownBmwDids, AutoScanPlan(원버튼 단계), VehicleSpeed(주행 중 차단), ScanModels(대상·진행 저장), ReconRunner/ReconScript
+ │    ├── settings/                 # DataStoreDashboardLayoutRepository, DataStoreConnectionSettingsRepository, DataStoreScanProgressRepository
  │    └── logging/                  # ObdSessionLogger, LogArchiver
  └── ui/
       ├── common/                   # SessionMessages(세션 사용 중 안내), KeepScreenOn(화면 켜짐 유지)

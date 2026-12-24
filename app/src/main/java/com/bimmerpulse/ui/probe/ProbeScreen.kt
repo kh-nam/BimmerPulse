@@ -3,6 +3,8 @@ package com.bimmerpulse.ui.probe
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +21,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -45,6 +50,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bimmerpulse.data.probe.AutoScanState
+import com.bimmerpulse.data.probe.AutoScanStatus
+import com.bimmerpulse.data.probe.ScanProgress
+import com.bimmerpulse.data.probe.ScanSelection
+import com.bimmerpulse.data.probe.ScanTarget
+import com.bimmerpulse.ui.common.KeepScreenOnEffect
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -54,7 +65,7 @@ private val BmwBlue = Color(0xFF0066B1)
 private val BmwRed = Color(0xFFE2231A)
 private const val MAX_LISTED_LOGS = 10
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ProbeScreen(viewModel: ProbeViewModel, onBack: () -> Unit) {
     val state by viewModel.uiState.collectAsState()
@@ -63,14 +74,25 @@ fun ProbeScreen(viewModel: ProbeViewModel, onBack: () -> Unit) {
     LaunchedEffect(Unit) { viewModel.refreshLogs() } // the list may have changed while away
 
     val idle = !state.isBusy && !state.isScanning && !state.isRecon
+    KeepScreenOnEffect(enabled = state.isScanning || state.isRecon) // a locked phone may freeze the app mid-scan
     var reconNote by rememberSaveable { mutableStateOf("") }
     var confirmDeleteAll by rememberSaveable { mutableStateOf(false) }
     var fileToDelete by remember { mutableStateOf<File?>(null) }
     var command by rememberSaveable { mutableStateOf("") }
     var marker by rememberSaveable { mutableStateOf("") }
-    var scanStart by rememberSaveable { mutableStateOf("1000") }
-    var scanEnd by rememberSaveable { mutableStateOf("10FF") }
     var scanDelay by rememberSaveable { mutableStateOf("20") }
+    var confirmRestartScan by rememberSaveable { mutableStateOf(false) }
+    val isAutoScanning = state.autoScan.status == AutoScanStatus.RUNNING
+    val shareAllLogs: () -> Unit = {
+        scope.launch {
+            val zip = viewModel.archiveAllLogs(shareArchiveDir(context))
+            if (zip == null) {
+                Toast.makeText(context, "Nothing to share yet", Toast.LENGTH_SHORT).show()
+            } else {
+                shareZip(context, zip)
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -90,8 +112,35 @@ fun ProbeScreen(viewModel: ProbeViewModel, onBack: () -> Unit) {
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // --- One-button BMW scan ---
+            Section("BMW scan") {
+                BmwScanContent(
+                    scan = state.autoScan,
+                    message = state.message,
+                    idle = idle,
+                    onStart = { viewModel.startAutoScan() },
+                    onStop = { viewModel.stopAutoScan() },
+                    onRestart = { confirmRestartScan = true },
+                    onShareLogs = shareAllLogs
+                )
+            }
+            if (confirmRestartScan) {
+                AlertDialog(
+                    onDismissRequest = { confirmRestartScan = false },
+                    title = { Text("Start the BMW scan over?") },
+                    text = { Text("The saved position and found values of all ${state.autoScan.stageCount} stages are removed. Logs are kept.") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            confirmRestartScan = false
+                            viewModel.resetAutoScan()
+                        }) { Text("Start over", color = BmwRed) }
+                    },
+                    dismissButton = { TextButton(onClick = { confirmRestartScan = false }) { Text("Cancel") } }
+                )
+            }
+
             // --- Auto recon ---
-            Section("Auto recon (recommended)") {
+            Section("Auto recon") {
                 Text(
                     "Park with the engine running and tap Start. The app sends a fixed set of read-only " +
                         "commands by itself (OBD adapter info, supported PIDs, standard sensors, response speed, " +
@@ -145,16 +194,7 @@ fun ProbeScreen(viewModel: ProbeViewModel, onBack: () -> Unit) {
                     )
                 } else {
                     Button(
-                        onClick = {
-                            scope.launch {
-                                val zip = viewModel.archiveAllLogs(shareArchiveDir(context))
-                                if (zip == null) {
-                                    Toast.makeText(context, "Nothing to share yet", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    shareZip(context, zip)
-                                }
-                            }
-                        },
+                        onClick = shareAllLogs,
                         colors = ButtonDefaults.buttonColors(containerColor = BmwBlue)
                     ) { Text("Share all logs (.zip, ${state.logFiles.size} files)") }
                     Spacer(Modifier.height(4.dp))
@@ -294,45 +334,81 @@ fun ProbeScreen(viewModel: ProbeViewModel, onBack: () -> Unit) {
             }
 
             // --- DID scan ---
-            Section("DID scan (22 xxxx)") {
+            Section("Advanced: manual DID scan (22 xxxx)") {
+                val selection = state.scanSelection
                 Text(
-                    "Read-only. Park with the engine running. Narrow ranges are faster " +
-                        "(about 50-100 ms per DID on a typical ELM327).",
+                    "Read-only. Park with the engine running. You can stop at any time: " +
+                        "the next start with the same target and range continues where it stopped.",
                     color = Color.Gray,
                     fontSize = 12.sp
                 )
                 Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ScanTarget.entries.forEach { target ->
+                        FilterChip(
+                            selected = target == selection.target,
+                            onClick = { viewModel.selectTarget(target) },
+                            enabled = idle,
+                            label = { Text(target.title, fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                labelColor = Color.LightGray,
+                                selectedContainerColor = BmwBlue,
+                                selectedLabelColor = Color.White
+                            )
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = scanStart, onValueChange = { scanStart = it.take(4) },
-                        label = { Text("From (hex)") }, singleLine = true, colors = fieldColors(),
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = scanEnd, onValueChange = { scanEnd = it.take(4) },
-                        label = { Text("To (hex)") }, singleLine = true, colors = fieldColors(),
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                        modifier = Modifier.weight(1f)
-                    )
+                    if (selection.target != ScanTarget.KNOWN_BMW) {
+                        OutlinedTextField(
+                            value = selection.startHex, onValueChange = { viewModel.setScanRange(it.take(4), selection.endHex) },
+                            label = { Text("From (hex)") }, singleLine = true, enabled = idle, colors = fieldColors(),
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = selection.endHex, onValueChange = { viewModel.setScanRange(selection.startHex, it.take(4)) },
+                            label = { Text("To (hex)") }, singleLine = true, enabled = idle, colors = fieldColors(),
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                     OutlinedTextField(
                         value = scanDelay, onValueChange = { scanDelay = it.filter(Char::isDigit).take(4) },
                         label = { Text("Gap ms") }, singleLine = true, colors = fieldColors(),
                         modifier = Modifier.weight(1f)
                     )
                 }
+                val saved = state.savedScan
+                if (saved != null && !state.isScanning) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(savedScanText(selection, saved), color = Color.LightGray, fontSize = 13.sp)
+                }
                 Spacer(Modifier.height(8.dp))
-                if (state.isScanning) {
+                if (state.isScanning && !isAutoScanning) {
                     OutlinedButton(
                         onClick = { viewModel.stopScan() },
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = BmwRed)
                     ) { Text("Stop scan") }
                 } else {
-                    Button(
-                        onClick = { viewModel.startScan(scanStart, scanEnd, scanDelay.toLongOrNull() ?: 20L) },
-                        enabled = idle,
-                        colors = ButtonDefaults.buttonColors(containerColor = BmwBlue)
-                    ) { Text("Start scan") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                viewModel.startScan(selection.startHex, selection.endHex, scanDelay.toLongOrNull() ?: 20L, selection.target)
+                            },
+                            enabled = idle && saved?.isCompleted != true,
+                            colors = ButtonDefaults.buttonColors(containerColor = BmwBlue)
+                        ) { Text(if (saved != null && saved.nextIndex > 0) "Continue scan" else "Start scan") }
+                        if (saved != null) {
+                            OutlinedButton(onClick = { viewModel.resetScan() }, enabled = idle) { Text("Start over") }
+                        }
+                    }
+                }
+                // The message card is further up and may be scrolled out of sight.
+                state.message?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(it, color = Color(0xFFFFB4AB), fontSize = 13.sp)
                 }
                 if (state.scanStatus.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
@@ -364,6 +440,117 @@ fun ProbeScreen(viewModel: ProbeViewModel, onBack: () -> Unit) {
             }
             Spacer(Modifier.height(16.dp))
         }
+    }
+}
+
+@Composable
+private fun BmwScanContent(
+    scan: AutoScanState,
+    message: String?,
+    idle: Boolean,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+    onRestart: () -> Unit,
+    onShareLogs: () -> Unit
+) {
+    Text(
+        "One button reads the known BMW values, then transmission 0x18 and chassis 0x29. Read-only. " +
+            "Start the engine first, and disconnect other OBD apps. It only runs while the car stands still. " +
+            "You can stop at any time and resume later.",
+        color = Color.Gray,
+        fontSize = 12.sp
+    )
+    Spacer(Modifier.height(8.dp))
+    val wide = Modifier.fillMaxWidth()
+    when (scan.status) {
+        AutoScanStatus.RUNNING -> OutlinedButton(
+            onClick = onStop,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = BmwRed),
+            modifier = wide
+        ) { Text("Stop") }
+        else -> Button(
+            onClick = onStart,
+            enabled = idle && scan.total > 0 && scan.status != AutoScanStatus.COMPLETED,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = BmwBlue,
+                disabledContainerColor = Color(0xFF333333), // "Complete" has to stay readable
+                disabledContentColor = Color.LightGray
+            ),
+            modifier = wide
+        ) {
+            Text(
+                when (scan.status) {
+                    AutoScanStatus.PAUSED -> "Resume"
+                    AutoScanStatus.COMPLETED -> "Complete"
+                    else -> "Start"
+                }
+            )
+        }
+    }
+    if (scan.total > 0) {
+        Spacer(Modifier.height(8.dp))
+        LinearProgressIndicator(
+            progress = { scan.done.toFloat() / scan.total },
+            color = BmwBlue,
+            trackColor = Color(0xFF333333), // the default track is light and looks like a full bar
+            drawStopIndicator = {},
+            modifier = wide
+        )
+        Spacer(Modifier.height(4.dp))
+        Text("${scan.done} of ${scan.total} read, ${scan.foundCount} answered", color = Color.LightGray, fontSize = 13.sp)
+        Text(
+            if (scan.status == AutoScanStatus.COMPLETED) {
+                "All ${scan.stageCount} stages done"
+            } else {
+                "Stage ${scan.stageNumber} of ${scan.stageCount}: ${scan.stageTitle}"
+            },
+            color = Color.LightGray,
+            fontSize = 13.sp
+        )
+    }
+    message?.let {
+        Spacer(Modifier.height(8.dp))
+        Text(it, color = Color(0xFFFFB4AB), fontSize = 13.sp)
+    }
+    if (scan.highlights.isNotEmpty()) {
+        Spacer(Modifier.height(8.dp))
+        Text("Oil temperature and tires", color = Color(0xFF81C784), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        scan.highlights.forEach {
+            Text(it, color = Color(0xFF81C784), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+        }
+    }
+    if (scan.status == AutoScanStatus.COMPLETED) {
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = onShareLogs, colors = ButtonDefaults.buttonColors(containerColor = BmwBlue)) {
+            Text("Share all logs (.zip)")
+        }
+    }
+    if (scan.status == AutoScanStatus.PAUSED || scan.status == AutoScanStatus.COMPLETED) {
+        Spacer(Modifier.height(4.dp))
+        OutlinedButton(
+            onClick = onRestart,
+            enabled = idle,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.LightGray)
+        ) { Text("Start over") }
+    }
+}
+
+private val ScanTarget.title: String
+    get() = when (this) {
+        ScanTarget.STANDARD -> "Standard"
+        ScanTarget.KNOWN_BMW -> "Known BMW values"
+        ScanTarget.ENGINE -> "Engine 0x12"
+        ScanTarget.TRANSMISSION -> "Transmission 0x18"
+        ScanTarget.CHASSIS -> "Chassis 0x29"
+    }
+
+private fun savedScanText(selection: ScanSelection, saved: ScanProgress): String {
+    val done = "${saved.nextIndex} of ${saved.total} read, ${saved.found.size} answered."
+    val first = selection.startHex.trim().toIntOrNull(16)
+    return when {
+        saved.isCompleted -> "Complete: $done"
+        selection.target == ScanTarget.KNOWN_BMW || first == null -> "So far: $done"
+        else -> "So far: $done Next: %04X".format(first + saved.nextIndex)
     }
 }
 
