@@ -374,6 +374,11 @@
 
 **4) 실차에서 확인할 것**: `BMW scan`의 `Start` → 위 표의 DID가 답하는지, 긴 응답이 끝까지 오는지, BimmerLink/iDrive 값을 Marker로 남겨 환산식 검증.
 
+### 3-18. Android Auto 연동 (2026-12-23 ~ 12-25, **중단**)
+- `sideload` flavor에 RPM 게이지 차 화면 시제품(커밋 `0726145`, `6fa5b70`, `123b880`). DHU + Mock에서 동작.
+- 실차(12-24)에서는 Android Auto가 직접 설치한 앱을 거부했다(`PACKAGE_FAILED_ALL_CHECKS`). Google Play 경로 설치가 필요하다.
+- 상세 기록·남은 일·재시작 방법: **[ANDROID_AUTO.md](ANDROID_AUTO.md)**
+
 ---
 
 ## 4. 현재 소스코드 구조

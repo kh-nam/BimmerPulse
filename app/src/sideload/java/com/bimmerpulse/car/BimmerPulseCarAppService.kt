@@ -12,10 +12,13 @@ import androidx.car.app.validation.HostValidator
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.bimmerpulse.BimmerPulseApplication
+import com.bimmerpulse.data.logging.LogType
 
 /**
  * Android Auto entry point (sideload flavor only). The host creates one session for the car's main display and, on
  * cars that support it, one for the instrument cluster; both draw the same RPM gauge from one shared poll.
+ *
+ * Which car screen appeared and when goes to the session log, so a drive can be checked without a phone dump.
  */
 class BimmerPulseCarAppService : CarAppService() {
 
@@ -29,9 +32,25 @@ class BimmerPulseCarAppService : CarAppService() {
         }
 
     override fun onCreateSession(sessionInfo: SessionInfo): Session {
-        val feed = CarGaugeFeed.get(application as BimmerPulseApplication)
-        return if (sessionInfo.displayType == SessionInfo.DISPLAY_TYPE_CLUSTER) ClusterSession(feed) else MainSession(feed)
+        val app = application as BimmerPulseApplication
+        val feed = CarGaugeFeed.get(app)
+        val log: (String) -> Unit = { app.sessionLogger.log(LogType.NOTE, it) }
+        val cluster = sessionInfo.displayType == SessionInfo.DISPLAY_TYPE_CLUSTER
+        val session = if (cluster) ClusterSession(feed) else MainSession(feed, log)
+        session.logLifecycle(if (cluster) "cluster" else "main", log)
+        return session
     }
+}
+
+/** "created" and "destroyed" bound the session's life; "shown" and "hidden" say when it was on the display. */
+private fun Session.logLifecycle(display: String, log: (String) -> Unit) {
+    fun note(event: String) = log("car screen $display: $event")
+    lifecycle.addObserver(object : DefaultLifecycleObserver {
+        override fun onCreate(owner: LifecycleOwner) = note("created")
+        override fun onStart(owner: LifecycleOwner) = note("shown")
+        override fun onStop(owner: LifecycleOwner) = note("hidden")
+        override fun onDestroy(owner: LifecycleOwner) = note("destroyed")
+    })
 }
 
 /** Holds the shared poll while the session is visible. */
@@ -42,16 +61,20 @@ private fun Session.pollWhileStarted(feed: CarGaugeFeed) {
     })
 }
 
-private class MainSession(private val feed: CarGaugeFeed) : Session() {
+private class MainSession(private val feed: CarGaugeFeed, private val log: (String) -> Unit) : Session() {
 
     override fun onCreateScreen(intent: Intent): Screen {
         val navigation = carContext.getCarService(NavigationManager::class.java)
         val toggle = ClusterToggle(navigationStarted = navigation::navigationStarted, navigationEnded = navigation::navigationEnded)
         val memory = ClusterMemory.get(carContext)
-        val screen = GaugeScreen(carContext, feed, toggle, onUserToggled = memory::onUserChanged)
+        val screen = GaugeScreen(carContext, feed, toggle, onUserToggled = { on ->
+            memory.onUserChanged(on)
+            log("car cluster switch: ${if (on) "on" else "off"} (button)")
+        })
         // Must be set before navigationStarted. Called when another app starts route guidance.
         navigation.setNavigationManagerCallback(object : NavigationManagerCallback {
             override fun onStopNavigation() {
+                log("car cluster switch: off (the host stopped our navigation)")
                 toggle.onHostStoppedNavigation()
                 memory.onHostStoppedNavigation()
                 screen.onClusterToggleChanged()
@@ -59,7 +82,10 @@ private class MainSession(private val feed: CarGaugeFeed) : Session() {
         })
         // Only here, for a new session: coming back to the app keeps the session and must not end the route guidance
         // another app started meanwhile.
-        if (memory.shouldAutoStart) toggle.toggle()
+        if (memory.shouldAutoStart) {
+            toggle.toggle()
+            log("car cluster switch: on (remembered choice)")
+        }
         pollWhileStarted(feed)
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onDestroy(owner: LifecycleOwner) {
