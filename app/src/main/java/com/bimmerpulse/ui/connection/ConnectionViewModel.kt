@@ -79,6 +79,10 @@ class ConnectionViewModel(
     /** Keep the screen on while the dashboard is shown. */
     val keepScreenOnEnabled: StateFlow<Boolean> = _keepScreenOnEnabled.asStateFlow()
 
+    private val _recordDrivesEnabled = MutableStateFlow(ConnectionSettings().recordDrives)
+    /** Store the values of every drive. */
+    val recordDrivesEnabled: StateFlow<Boolean> = _recordDrivesEnabled.asStateFlow()
+
     private val _lastAdapter = MutableStateFlow<BluetoothDeviceModel?>(null)
     /** The last real adapter that was connected successfully; auto connect goes to it. */
     val lastAdapter: StateFlow<BluetoothDeviceModel?> = _lastAdapter.asStateFlow()
@@ -135,6 +139,11 @@ class ConnectionViewModel(
         viewModelScope.launch { settingsRepository.setKeepScreenOn(enabled) }
     }
 
+    fun setRecordDrives(enabled: Boolean) {
+        _recordDrivesEnabled.value = enabled
+        viewModelScope.launch { settingsRepository.setRecordDrives(enabled) }
+    }
+
     /** The app became visible: at launch, on return from the background, or after a configuration change. */
     fun onForeground() {
         if (recreating) {
@@ -176,6 +185,7 @@ class ConnectionViewModel(
         val saved = settingsRepository.settings.first()
         _autoConnectEnabled.value = saved.autoConnect
         _keepScreenOnEnabled.value = saved.keepScreenOn
+        _recordDrivesEnabled.value = saved.recordDrives
         _lastAdapter.value = saved.lastAdapter
         if (saved.isMockMode != _isMockMode.value) {
             stateJob?.cancel()

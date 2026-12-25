@@ -67,6 +67,13 @@ object ObdProtocolParser {
     }
 
     /**
+     * The raw data bytes a positive Mode 01 response carries for [command] ("41 0C 1A F8" gives 1A F8),
+     * or null if there are none.
+     */
+    fun dataBytes(command: String, rawResponse: String): List<Int>? =
+        payloadAfter(responseLines(rawResponse), "41${clean(command).drop(2)}")?.let(::hexToBytes)
+
+    /**
      * Parses a Mode 22 (UDS ReadDataByIdentifier) response for [command] (e.g. "221003").
      * Returns the raw data bytes; scaling is DID-specific and must be verified per vehicle.
      */

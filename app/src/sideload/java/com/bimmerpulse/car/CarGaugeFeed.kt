@@ -1,7 +1,7 @@
 package com.bimmerpulse.car
 
 import com.bimmerpulse.BimmerPulseApplication
-import com.bimmerpulse.data.repository.VehicleRepositoryImpl
+import com.bimmerpulse.data.polling.PollSchedule
 import com.bimmerpulse.data.session.ObdSession
 import com.bimmerpulse.domain.model.DashboardLayout
 import com.bimmerpulse.domain.model.GaugeId
@@ -27,8 +27,7 @@ import kotlinx.coroutines.launch
  * fixed RPM-only layout, independent of the phone's saved layout. It follows the connected adapter session and
  * retries a stopped poll by itself while a car screen is shown.
  *
- * Known limitation (prototype): it is a separate poll from the phone dashboard's, and the adapter session takes one
- * poll at a time, so whichever starts second shows "adapter in use" (here until a retry finds it free).
+ * The adapter is read through the app's shared poll, so it does not block the phone dashboard or the drive recording.
  */
 class CarGaugeFeed private constructor(private val app: BimmerPulseApplication) {
 
@@ -44,11 +43,9 @@ class CarGaugeFeed private constructor(private val app: BimmerPulseApplication) 
         layoutRepository = FixedLayout,
         observeMetricsFor = { session, commands ->
             ObserveVehicleMetricsUseCase(
-                VehicleRepositoryImpl(
-                    session,
-                    commands = commands,
-                    everyNthCycleOverrides = ObdCommand.DASHBOARD_EVERY_NTH_CYCLE
-                )
+                app.sharedPolling.repository(session) {
+                    PollSchedule(commands(), ObdCommand.DASHBOARD_EVERY_NTH_CYCLE)
+                }
             )
         }
     )

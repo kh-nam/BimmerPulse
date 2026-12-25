@@ -25,7 +25,8 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.bimmerpulse.data.repository.VehicleRepositoryImpl
+import com.bimmerpulse.data.drive.DriveExporter
+import com.bimmerpulse.data.polling.PollSchedule
 import com.bimmerpulse.domain.model.ObdCommand
 import com.bimmerpulse.domain.usecase.ObserveVehicleMetricsUseCase
 import com.bimmerpulse.ui.common.KeepScreenOnEffect
@@ -36,12 +37,15 @@ import com.bimmerpulse.ui.dashboard.DashboardEditorViewModel
 import com.bimmerpulse.ui.dashboard.DashboardScreen
 import com.bimmerpulse.ui.dashboard.PollWhileVisible
 import com.bimmerpulse.ui.dashboard.DashboardViewModel
+import com.bimmerpulse.ui.history.DriveHistoryScreen
+import com.bimmerpulse.ui.history.DriveHistoryViewModel
 import com.bimmerpulse.ui.probe.ProbeScreen
 import com.bimmerpulse.ui.probe.ProbeViewModel
+import com.bimmerpulse.ui.probe.shareArchiveDir
 import com.bimmerpulse.ui.settings.CarPickerScreen
 import com.bimmerpulse.ui.settings.SettingsScreen
 
-private enum class Screen { DASHBOARD, DASHBOARD_EDITOR, SETTINGS, ADAPTER_PICKER, CAR_PICKER, PROBE }
+private enum class Screen { DASHBOARD, DASHBOARD_EDITOR, SETTINGS, ADAPTER_PICKER, CAR_PICKER, PROBE, DRIVE_HISTORY }
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -94,11 +98,9 @@ class MainActivity : ComponentActivity() {
                             layoutRepository = app.dashboardLayoutRepository,
                             observeMetricsFor = { session, commands ->
                                 ObserveVehicleMetricsUseCase(
-                                    VehicleRepositoryImpl(
-                                        session,
-                                        commands = commands,
-                                        everyNthCycleOverrides = ObdCommand.DASHBOARD_EVERY_NTH_CYCLE
-                                    )
+                                    app.sharedPolling.repository(session) {
+                                        PollSchedule(commands(), ObdCommand.DASHBOARD_EVERY_NTH_CYCLE)
+                                    }
                                 )
                             }
                         )
@@ -108,6 +110,15 @@ class MainActivity : ComponentActivity() {
             val dashboardEditorViewModel: DashboardEditorViewModel = viewModel(
                 factory = viewModelFactory {
                     initializer { DashboardEditorViewModel(app.dashboardLayoutRepository) }
+                }
+            )
+
+            val driveHistoryViewModel: DriveHistoryViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer {
+                        val exporter = DriveExporter(app.driveStore, shareArchiveDir(app))
+                        DriveHistoryViewModel(app.driveStore, exporter::export)
+                    }
                 }
             )
 
@@ -143,6 +154,16 @@ class MainActivity : ComponentActivity() {
                 }
                 addOnNewIntentListener(listener)
                 onDispose { removeOnNewIntentListener(listener) }
+            }
+
+            // What is on screen: background recording pauses where the adapter can be used by hand.
+            LifecycleStartEffect(screen) {
+                app.dashboardVisible.value = screen == Screen.DASHBOARD
+                app.diagnosticsOpen.value = screen == Screen.SETTINGS || screen == Screen.PROBE
+                onStopOrDispose {
+                    app.dashboardVisible.value = false
+                    app.diagnosticsOpen.value = false
+                }
             }
 
             // Car registration: the system confirmation dialog, then the notification permission for the trip.
@@ -196,6 +217,7 @@ class MainActivity : ComponentActivity() {
                             screen = Screen.ADAPTER_PICKER
                         },
                         onOpenDiagnostics = { screen = Screen.PROBE },
+                        onOpenDriveHistory = { screen = Screen.DRIVE_HISTORY },
                         carName = car?.name,
                         onOpenCarPicker = {
                             carMessage = null
@@ -249,6 +271,10 @@ class MainActivity : ComponentActivity() {
                         onBack = goBack,
                         onConnected = { screen = Screen.DASHBOARD }
                     )
+                }
+                Screen.DRIVE_HISTORY -> {
+                    BackHandler { screen = Screen.SETTINGS }
+                    DriveHistoryScreen(viewModel = driveHistoryViewModel, onBack = { screen = Screen.SETTINGS })
                 }
                 Screen.PROBE -> {
                     BackHandler { screen = Screen.SETTINGS }

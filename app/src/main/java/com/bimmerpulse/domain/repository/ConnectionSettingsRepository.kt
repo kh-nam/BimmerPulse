@@ -9,5 +9,6 @@ interface ConnectionSettingsRepository {
     suspend fun setMockMode(isMock: Boolean)
     suspend fun setAutoConnect(enabled: Boolean)
     suspend fun setKeepScreenOn(enabled: Boolean)
+    suspend fun setRecordDrives(enabled: Boolean)
     suspend fun setLastAdapter(device: BluetoothDeviceModel)
 }

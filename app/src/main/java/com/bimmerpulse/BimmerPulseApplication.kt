@@ -5,11 +5,24 @@ import android.app.Application
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStore
+import com.bimmerpulse.data.battery.AndroidBatteryReader
+import com.bimmerpulse.data.battery.BatteryLogger
 import com.bimmerpulse.data.datasource.AndroidBluetoothTransport
+import com.bimmerpulse.data.drive.BackgroundRecording
+import com.bimmerpulse.data.drive.DriveRecorder
+import com.bimmerpulse.data.drive.DriveSample
+import com.bimmerpulse.data.drive.DriveStore
+import com.bimmerpulse.data.drive.RECORDING_SCHEDULE
+import com.bimmerpulse.data.drive.SqliteDriveStore
+import com.bimmerpulse.data.polling.PollSchedule
+import com.bimmerpulse.data.polling.SharedPolling
+import com.bimmerpulse.data.repository.VehicleRepositoryImpl
 import com.bimmerpulse.data.datasource.LoggingBluetoothDataSource
 import com.bimmerpulse.data.datasource.MockBluetoothDataSourceImpl
 import com.bimmerpulse.data.datasource.ReadOnlyBluetoothDataSource
@@ -24,6 +37,7 @@ import com.bimmerpulse.data.trip.TripSession
 import com.bimmerpulse.data.trip.TripStatus
 import com.bimmerpulse.trip.CarRegistration
 import com.bimmerpulse.trip.TripForegroundService
+import com.bimmerpulse.domain.model.ConnectionState
 import com.bimmerpulse.domain.repository.ConnectionSettingsRepository
 import com.bimmerpulse.domain.repository.DashboardLayoutRepository
 import com.bimmerpulse.ui.connection.UserDisconnectFlag
@@ -31,9 +45,16 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import com.bimmerpulse.data.logging.LogType
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -45,6 +66,9 @@ private val Context.scanDataStore by preferencesDataStore(
     name = "scan_progress",
     corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
 )
+
+/** Upper bound of one recorded trip, in case a release is ever missed. */
+private const val MAX_WAKE_LOCK_MS = 10L * 60 * 60 * 1000
 
 /**
  * Owns the process-wide objects: there must be exactly one adapter connection, one command
@@ -112,6 +136,66 @@ class BimmerPulseApplication : Application() {
         )
     }
 
+    /** The screen says whether the dashboard is shown (for the battery log). */
+    val dashboardVisible = MutableStateFlow(false)
+
+    /** A screen that can talk to the adapter by hand is open: background recording pauses. */
+    val diagnosticsOpen = MutableStateFlow(false)
+
+    private val recordDrives: StateFlow<Boolean> by lazy {
+        connectionSettingsRepository.settings.map { it.recordDrives }.stateIn(mainScope, SharingStarted.Eagerly, true)
+    }
+
+    val driveStore: DriveStore by lazy { SqliteDriveStore(this) }
+
+    private val driveRecorder: DriveRecorder by lazy {
+        DriveRecorder(driveStore, mainScope, SystemClock::elapsedRealtime).also { it.setEnabled(false) } // until the setting has been read
+    }
+
+    /**
+     * The one poll per adapter session: phone dashboard, car screen and background recording all go through it,
+     * and every value it reads is recorded.
+     */
+    val sharedPolling: SharedPolling by lazy {
+        SharedPolling(
+            scope = mainScope,
+            pollerFor = { session, commands, everyNth ->
+                VehicleRepositoryImpl(
+                    session,
+                    commands = commands,
+                    everyNthCycleNow = everyNth,
+                    onSample = { sample ->
+                        if (backgroundRecording.shouldRecord(sample)) {
+                            driveRecorder.onSample(
+                                DriveSample(sample.timeMs, sample.command.code, sample.data),
+                                sample.adapter.name,
+                                sample.adapter.isMock
+                            )
+                        }
+                    }
+                )
+            },
+            always = { if (recordDrives.value) RECORDING_SCHEDULE else PollSchedule() }
+        )
+    }
+
+    /** A trip is running and its drive is to be recorded. */
+    private val recordingTrip: Flow<Boolean> by lazy {
+        combine(tripSession.status, connectionSettingsRepository.settings) { trip, settings ->
+            trip !is TripStatus.Inactive && settings.recordDrives
+        }.distinctUntilChanged()
+    }
+
+    private val backgroundRecording: BackgroundRecording by lazy {
+        BackgroundRecording(
+            scope = mainScope,
+            session = realSession,
+            polling = sharedPolling,
+            wanted = combine(recordingTrip, diagnosticsOpen) { record, diagnostics -> record && !diagnostics },
+            clock = SystemClock::elapsedRealtime
+        )
+    }
+
     val carRegistration: CarRegistration by lazy {
         CarRegistration(this, nameOf = { address -> realSession.source.getPairedDevices().find { it.address == address }?.name })
     }
@@ -130,6 +214,51 @@ class BimmerPulseApplication : Application() {
         mainScope.launch {
             tripSession.status.drop(1).collect { sessionLogger.log(LogType.NOTE, "trip: $it") }
         }
+        startDriveRecording()
+        startBatteryLog()
+    }
+
+    private fun startDriveRecording() {
+        mainScope.launch {
+            connectionSettingsRepository.settings.map { it.recordDrives }.distinctUntilChanged()
+                .collect { driveRecorder.setEnabled(it) }
+        }
+        // A drive ends with its trip, or when the adapter is disconnected.
+        val tripActive = tripSession.status.map { it !is TripStatus.Inactive }.distinctUntilChanged()
+        mainScope.launch { tripActive.drop(1).filter { !it }.collect { driveRecorder.endDrive() } }
+        for (session in listOf(realSession, mockSession)) {
+            mainScope.launch {
+                session.source.connectionState.drop(1).filter { it is ConnectionState.Disconnected }
+                    .collect { driveRecorder.endDrive() }
+            }
+        }
+
+        backgroundRecording.start()
+
+        // With the screen off the CPU would sleep between two requests. Also held while the engine is off: the
+        // voltage checks that notice it running again must stay on time.
+        val wakeLock = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "BimmerPulse:recording")
+            .apply { setReferenceCounted(false) }
+        mainScope.launch {
+            recordingTrip.collect { active ->
+                if (active) wakeLock.acquire(MAX_WAKE_LOCK_MS) else if (wakeLock.isHeld) wakeLock.release()
+            }
+        }
+    }
+
+    private fun startBatteryLog() {
+        val connected = combine(realSession.source.connectionState, mockSession.source.connectionState) { real, mock ->
+            real is ConnectionState.Connected || mock is ConnectionState.Connected
+        }
+        val logger = BatteryLogger(
+            read = AndroidBatteryReader(this)::read,
+            dashboardVisible = { dashboardVisible.value },
+            recordingEnabled = { recordDrives.value },
+            requestCount = { sessionLogger.sentCount },
+            log = { sessionLogger.log(LogType.NOTE, it) }
+        )
+        mainScope.launch { logger.run(connected) }
     }
 
     val mockSession: ObdSession by lazy {

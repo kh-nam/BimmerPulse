@@ -18,6 +18,9 @@ import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 
+/** One answered request, as recorded. */
+data class PolledSample(val command: ObdCommand, val data: List<Int>, val timeMs: Long, val adapter: BluetoothDeviceModel)
+
 /**
  * Polls the standard sensors in a loop while the returned flow is collected.
  *
@@ -45,7 +48,14 @@ class VehicleRepositoryImpl(
     private val maxFailedCycles: Int = 3,
     private val maxReconnectAttempts: Int = 3,
     private val reconnectDelayMs: Long = 1_000,
-    private val clock: () -> Long = System::currentTimeMillis
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** If set, read every cycle and used instead of [everyNthCycleOverrides] (a schedule that changes while polling). */
+    private val everyNthCycleNow: (() -> Map<ObdCommand, Int>)? = null,
+    /**
+     * Called for every value the car answered: the command, the raw data bytes after the echo ("41 0C 1A F8" gives
+     * 1A F8), the time ([clock]) and the adapter it came from.
+     */
+    private val onSample: (PolledSample) -> Unit = {}
 ) : VehicleRepository {
 
     private val dataSource get() = session.source
@@ -92,15 +102,19 @@ class VehicleRepositoryImpl(
                 continue
             }
             var anySuccess = false
+            val schedule = everyNthCycleNow?.invoke() ?: everyNthCycleOverrides
             for (command in cycleCommands) {
                 // Slow-changing value: not this cycle. A command just added to the list is asked at once, so a
                 // new gauge does not wait up to N cycles for its first value.
-                if (command in previousCommands && cycle % everyNthCycle(command) != 0) continue
+                if (command in previousCommands && cycle % everyNthCycle(command, schedule) != 0) continue
                 val raw = session.query(command.code, queryTimeoutMs) ?: continue
                 val result = ObdProtocolParser.parseStandard(command.code, raw)
                 if (result is ObdParseResult.Reading) {
-                    metrics = metrics.with(result.reading, clock())
+                    val now = clock()
+                    metrics = metrics.with(result.reading, now)
                     anySuccess = true
+                    ObdProtocolParser.dataBytes(command.code, raw)
+                        ?.let { onSample(PolledSample(command, it, now, device)) }
                     emit(VehicleMetricsEvent.Update(metrics))
                 }
             }
@@ -116,8 +130,8 @@ class VehicleRepositoryImpl(
         }
     }
 
-    private fun everyNthCycle(command: ObdCommand): Int =
-        (everyNthCycleOverrides[command] ?: command.everyNthCycle).coerceAtLeast(1)
+    private fun everyNthCycle(command: ObdCommand, schedule: Map<ObdCommand, Int>): Int =
+        (schedule[command] ?: command.everyNthCycle).coerceAtLeast(1)
 
     private suspend fun connectedDevice(): BluetoothDeviceModel? =
         (dataSource.connectionState.first() as? ConnectionState.Connected)

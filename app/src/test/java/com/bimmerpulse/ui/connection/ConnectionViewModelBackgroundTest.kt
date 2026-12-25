@@ -380,6 +380,8 @@ class ConnectionViewModelBackgroundTest {
 
         override suspend fun setKeepScreenOn(enabled: Boolean) = write { it.copy(keepScreenOn = enabled) }
 
+        override suspend fun setRecordDrives(enabled: Boolean) = write { it.copy(recordDrives = enabled) }
+
         override suspend fun setLastAdapter(device: BluetoothDeviceModel) = write { it.copy(lastAdapter = device) }
 
         private fun write(change: (ConnectionSettings) -> ConnectionSettings) {

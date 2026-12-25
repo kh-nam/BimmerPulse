@@ -39,8 +39,14 @@ class ObdSessionLogger(
     /** The file currently written by this session, or null until something has been logged. */
     val currentFile: File? get() = synchronized(lock) { file }
 
+    /** Commands sent to an adapter since the process started (for the battery log). */
+    @Volatile
+    var sentCount = 0L
+        private set
+
     fun log(type: LogType, text: String) {
         synchronized(lock) {
+            if (type == LogType.TX) sentCount++
             try {
                 val current = file
                 val target = when {

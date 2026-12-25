@@ -36,6 +36,10 @@ class DataStoreConnectionSettingsRepository(private val dataStore: DataStore<Pre
         dataStore.edit { it[KEEP_SCREEN_ON_KEY] = enabled }
     }
 
+    override suspend fun setRecordDrives(enabled: Boolean) {
+        dataStore.edit { it[RECORD_DRIVES_KEY] = enabled }
+    }
+
     override suspend fun setLastAdapter(device: BluetoothDeviceModel) {
         dataStore.edit {
             it[ADAPTER_NAME_KEY] = device.name
@@ -49,6 +53,7 @@ class DataStoreConnectionSettingsRepository(private val dataStore: DataStore<Pre
             isMockMode = prefs[MOCK_MODE_KEY] ?: defaults.isMockMode,
             autoConnect = prefs[AUTO_CONNECT_KEY] ?: defaults.autoConnect,
             keepScreenOn = prefs[KEEP_SCREEN_ON_KEY] ?: defaults.keepScreenOn,
+            recordDrives = prefs[RECORD_DRIVES_KEY] ?: defaults.recordDrives,
             lastAdapter = prefs[ADAPTER_ADDRESS_KEY]?.let { address ->
                 BluetoothDeviceModel(name = prefs[ADAPTER_NAME_KEY] ?: address, address = address)
             }
@@ -59,6 +64,7 @@ class DataStoreConnectionSettingsRepository(private val dataStore: DataStore<Pre
         val MOCK_MODE_KEY = booleanPreferencesKey("mock_mode")
         val AUTO_CONNECT_KEY = booleanPreferencesKey("auto_connect")
         val KEEP_SCREEN_ON_KEY = booleanPreferencesKey("keep_screen_on")
+        val RECORD_DRIVES_KEY = booleanPreferencesKey("record_drives")
         val ADAPTER_NAME_KEY = stringPreferencesKey("last_adapter_name")
         val ADAPTER_ADDRESS_KEY = stringPreferencesKey("last_adapter_address")
     }

@@ -60,6 +60,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenAdapterPicker: () -> Unit,
     onOpenDiagnostics: () -> Unit,
+    onOpenDriveHistory: () -> Unit,
     /** The registered car's name, or null if none. */
     carName: String?,
     onOpenCarPicker: () -> Unit
@@ -69,6 +70,7 @@ fun SettingsScreen(
     val lastReceivedData by viewModel.lastReceivedData.collectAsState()
     val autoConnect by viewModel.autoConnectEnabled.collectAsState()
     val keepScreenOn by viewModel.keepScreenOnEnabled.collectAsState()
+    val recordDrives by viewModel.recordDrivesEnabled.collectAsState()
     val lastAdapter by viewModel.lastAdapter.collectAsState()
     val retryTarget by viewModel.retryTarget.collectAsState()
     val context = LocalContext.current
@@ -181,6 +183,34 @@ fun SettingsScreen(
                         )
                     }
                     SettingsSwitch(checked = keepScreenOn, onCheckedChange = viewModel::setKeepScreenOn)
+                }
+            }
+
+            SettingsCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Record drives", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
+                        Text(
+                            text = "Stores the values of every drive, also while the screen is off during a trip",
+                            fontSize = 12.sp,
+                            color = Color.Gray
+                        )
+                    }
+                    SettingsSwitch(checked = recordDrives, onCheckedChange = viewModel::setRecordDrives)
+                }
+            }
+
+            SettingsCard(onClick = onOpenDriveHistory) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Drive history", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
+                        Text("Recorded drives: export to CSV or delete", fontSize = 12.sp, color = Color.Gray)
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Color.White)
                 }
             }
 
