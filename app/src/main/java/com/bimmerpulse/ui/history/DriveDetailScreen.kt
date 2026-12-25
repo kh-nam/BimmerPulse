@@ -6,15 +6,17 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
@@ -44,6 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -151,15 +154,12 @@ fun DriveDetailScreen(viewModel: DriveDetailViewModel, onBack: () -> Unit) {
             ) {
                 SelectionBar(state.selectedElapsedMs, charts.durationMs, state.drive?.startedAtMs, state.exporting)
                 state.error?.let { Text(it, color = Color(0xFFEF9A9A), fontSize = 13.sp, modifier = Modifier.padding(16.dp)) }
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState())
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp),
+                LazyColumn(
+                    modifier = Modifier.weight(1f).navigationBarsPadding(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    charts.charts.forEach { chart ->
+                    items(charts.charts, key = { it.signal }) { chart ->
                         ChartCard(
                             chart = chart,
                             durationMs = charts.durationMs,
@@ -247,6 +247,10 @@ private fun ChartCard(
     onSelect: (Long) -> Unit
 ) {
     val selectedValue = selectedMs?.let { chart.valueAt(it) }
+    val stats = remember(chart) {
+        "min ${number(chart.min, chart.unit)} · avg ${number(chart.average, chart.unit)} · " +
+            "max ${number(chart.max, chart.unit)} ${chart.unit}"
+    }
     Card(
         colors = CardDefaults.cardColors(containerColor = CardBackground),
         shape = RoundedCornerShape(12.dp),
@@ -256,12 +260,7 @@ private fun ChartCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(chart.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    Text(
-                        "min ${number(chart.min, chart.unit)} · avg ${number(chart.average, chart.unit)} · " +
-                            "max ${number(chart.max, chart.unit)} ${chart.unit}",
-                        color = Color.Gray,
-                        fontSize = 11.sp
-                    )
+                    Text(stats, color = Color.Gray, fontSize = 11.sp)
                     if (!chart.checkedOnCar) {
                         Text("Unchecked on car", color = Color(0xFFFFB74D), fontSize = 11.sp)
                     }
@@ -275,7 +274,11 @@ private fun ChartCard(
                     )
                 }
             }
-            LineChart(chart, durationMs, selectedMs, selectedValue, onSelect)
+            // Two layers: the line only changes with the chart, the cursor with every touch.
+            Box(modifier = Modifier.fillMaxWidth().height(CHART_HEIGHT_DP.dp).padding(vertical = 6.dp)) {
+                ChartLine(chart, durationMs)
+                ChartCursor(chart, durationMs, selectedMs, selectedValue, onSelect)
+            }
             Row(modifier = Modifier.fillMaxWidth()) {
                 Text("0:00", color = Color.Gray, fontSize = 10.sp, modifier = Modifier.weight(1f))
                 Text(elapsed(durationMs), color = Color.Gray, fontSize = 10.sp)
@@ -284,8 +287,65 @@ private fun ChartCard(
     }
 }
 
+private fun chartX(ms: Long, durationMs: Long, width: Float): Float =
+    if (durationMs <= 0) 0f else ms.toFloat() / durationMs * width
+
+private fun chartY(chart: DriveChart, value: Double, height: Float): Float {
+    val flat = chart.max - chart.min < 1e-9
+    // A flat line sits in the middle; otherwise the extremes touch the top and the bottom.
+    val span = if (flat) 1.0 else chart.max - chart.min
+    val bottom = if (flat) chart.min - 0.5 else chart.min
+    return (height - ((value - bottom) / span * height)).toFloat()
+}
+
+/** The grid and the line of a chart. Drawn once per chart and size, not again when a touch moves the cursor. */
 @Composable
-private fun LineChart(
+private fun ChartLine(chart: DriveChart, durationMs: Long) {
+    val modifier = remember(chart, durationMs) {
+        Modifier.fillMaxSize().drawWithCache {
+            val width = size.width
+            val height = size.height
+            // One line per stretch with values: where nothing was read for long, the line is not drawn.
+            val path = Path()
+            val dots = mutableListOf<Offset>()
+            for (segment in chart.downsampledSegments((width / 2).toInt().coerceAtLeast(8))) {
+                segment.forEachIndexed { i, p ->
+                    val px = chartX(p.elapsedMs, durationMs, width)
+                    val py = chartY(chart, p.value, height)
+                    when {
+                        i == 0 -> path.moveTo(px, py)
+                        chart.stepped -> {
+                            path.lineTo(px, chartY(chart, segment[i - 1].value, height))
+                            path.lineTo(px, py)
+                        }
+                        else -> path.lineTo(px, py)
+                    }
+                }
+                val last = segment.last()
+                if (chart.stepped) {
+                    // A held value is shown for as long as the value at a touched time is.
+                    val end = minOf(last.elapsedMs + chart.holdMs, durationMs)
+                    path.lineTo(chartX(end, durationMs, width), chartY(chart, last.value, height))
+                } else if (segment.size == 1) {
+                    dots += Offset(chartX(last.elapsedMs, durationMs, width), chartY(chart, last.value, height))
+                }
+            }
+            val lineWidth = 2.dp.toPx()
+            val dotRadius = 3.dp.toPx()
+            onDrawBehind {
+                drawLine(GridColor, Offset(0f, 0f), Offset(width, 0f), strokeWidth = 1f)
+                drawLine(GridColor, Offset(0f, height), Offset(width, height), strokeWidth = 1f)
+                dots.forEach { drawCircle(LineColor, dotRadius, it) }
+                drawPath(path, LineColor, style = Stroke(width = lineWidth))
+            }
+        }
+    }
+    Spacer(modifier)
+}
+
+/** The touch handling and the cursor over a chart. */
+@Composable
+private fun ChartCursor(
     chart: DriveChart,
     durationMs: Long,
     selectedMs: Long?,
@@ -297,9 +357,7 @@ private fun LineChart(
 
     Canvas(
         modifier = Modifier
-            .fillMaxWidth()
-            .height(CHART_HEIGHT_DP.dp)
-            .padding(vertical = 6.dp)
+            .fillMaxSize()
             .pointerInput(durationMs) {
                 detectTapGestures { onSelect(timeAt(it.x, size.width.toFloat())) }
             }
@@ -312,44 +370,12 @@ private fun LineChart(
                 }
             }
     ) {
-        val low = chart.min
-        val high = chart.max
-        val span = if (high - low < 1e-9) 1.0 else high - low
-        // A flat line sits in the middle; otherwise the extremes touch the top and the bottom.
-        val bottomValue = if (high - low < 1e-9) low - 0.5 else low
-
-        fun x(ms: Long) = if (durationMs <= 0) 0f else ms.toFloat() / durationMs * size.width
-        fun y(value: Double) = (size.height - ((value - bottomValue) / span * size.height)).toFloat()
-
-        drawLine(GridColor, Offset(0f, 0f), Offset(size.width, 0f), strokeWidth = 1f)
-        drawLine(GridColor, Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 1f)
-
-        // One line per stretch with values: where nothing was read for long, the line is not drawn.
-        val path = Path()
-        for (segment in chart.downsampledSegments((size.width / 2).toInt().coerceAtLeast(8))) {
-            segment.forEachIndexed { i, p ->
-                val px = x(p.elapsedMs)
-                val py = y(p.value)
-                when {
-                    i == 0 -> path.moveTo(px, py)
-                    chart.stepped -> { path.lineTo(px, y(segment[i - 1].value)); path.lineTo(px, py) }
-                    else -> path.lineTo(px, py)
-                }
-            }
-            val last = segment.last()
-            if (chart.stepped) {
-                // A held value is shown for as long as the value at a touched time is.
-                path.lineTo(x(minOf(last.elapsedMs + chart.holdMs, durationMs)), y(last.value))
-            } else if (segment.size == 1) {
-                drawCircle(LineColor, 3.dp.toPx(), Offset(x(last.elapsedMs), y(last.value)))
-            }
-        }
-        drawPath(path, LineColor, style = Stroke(width = 2.dp.toPx()))
-
         if (selectedMs != null) {
-            val cx = x(selectedMs)
+            val cx = chartX(selectedMs, durationMs, size.width)
             drawLine(CursorColor, Offset(cx, 0f), Offset(cx, size.height), strokeWidth = 1.5.dp.toPx())
-            if (selectedValue != null) drawCircle(CursorColor, 4.dp.toPx(), Offset(cx, y(selectedValue)))
+            if (selectedValue != null) {
+                drawCircle(CursorColor, 4.dp.toPx(), Offset(cx, chartY(chart, selectedValue, size.height)))
+            }
         }
     }
 }

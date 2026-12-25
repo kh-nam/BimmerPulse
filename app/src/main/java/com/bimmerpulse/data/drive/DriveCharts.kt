@@ -36,11 +36,12 @@ data class DriveChart(
     /** False if the value has not been checked against the instrument cluster or another source on a car yet. */
     val checkedOnCar: Boolean = true
 ) {
-    val min: Double get() = points.minOfOrNull { it.value } ?: Double.NaN
-    val max: Double get() = points.maxOfOrNull { it.value } ?: Double.NaN
+    // Worked out once: the screen reads them on every redraw (a touch moves the cursor in all charts).
+    val min: Double by lazy { points.minOfOrNull { it.value } ?: Double.NaN }
+    val max: Double by lazy { points.maxOfOrNull { it.value } ?: Double.NaN }
 
     /** Plain mean of the point values. */
-    val average: Double get() = if (points.isEmpty()) Double.NaN else points.sumOf { it.value } / points.size
+    val average: Double by lazy { if (points.isEmpty()) Double.NaN else points.sumOf { it.value } / points.size }
 
     /** A reading older than this is not shown for a later time: it may have changed since. */
     val holdMs: Long by lazy {
