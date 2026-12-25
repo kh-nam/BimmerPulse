@@ -94,7 +94,7 @@ class VehicleRepositoryImpl(
             return
         }
 
-        var metrics = SensorMetrics()
+        var metrics = SensorMetrics(bmwValues = bmwReader?.values.orEmpty())
         var failedCycles = 0
         var cycle = 0
         var previousCommands = emptySet<ObdCommand>()
@@ -149,6 +149,11 @@ class VehicleRepositoryImpl(
                 bmwReader?.readIfDue(session, device, pollingAddressing()) == false
             ) {
                 initializeAdapter() // the BMW addressing may still be set
+            }
+            // A BMW value read just now (or a gauge that was removed) reaches the gauges at once.
+            bmwReader?.values?.takeIf { it != metrics.bmwValues }?.let {
+                metrics = metrics.copy(bmwValues = it)
+                emit(VehicleMetricsEvent.Update(metrics))
             }
             delay(pollIntervalMs)
         }

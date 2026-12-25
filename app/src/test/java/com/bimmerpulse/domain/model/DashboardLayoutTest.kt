@@ -27,7 +27,7 @@ class DashboardLayoutTest {
 
     @Test
     fun decode_skips_unknown_and_repeated_gauges_and_falls_back_to_the_default_style() {
-        val decoded = DashboardLayout.decode("RPM:TILE, OIL_TEMP:ARC,RPM:ARC,SPEED:HUGE,LOAD")
+        val decoded = DashboardLayout.decode("RPM:TILE, NO_SUCH_GAUGE:ARC,RPM:ARC,SPEED:HUGE,LOAD")
 
         assertEquals(
             listOf(GaugeItem(GaugeId.RPM, GaugeStyle.TILE), GaugeItem(GaugeId.SPEED, GaugeStyle.ARC), GaugeItem(GaugeId.LOAD, GaugeStyle.TILE)),

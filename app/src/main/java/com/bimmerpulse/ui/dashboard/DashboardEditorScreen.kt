@@ -200,8 +200,7 @@ private fun GaugeList(
                 SectionHeader(title = "Add gauge", detail = null)
             }
             items(layout.hidden, key = { "add-${it.name}" }) { id ->
-                val extraPids = (layout.add(id).pollCommands() - layout.pollCommands().toSet()).size
-                HiddenGaugeRow(id, extraPids, onAdd = { onAdd(id) })
+                HiddenGaugeRow(id, addCostText(id, layout), onAdd = { onAdd(id) })
             }
         }
         item(key = "footer") {
@@ -214,6 +213,19 @@ private fun GaugeList(
         }
     }
 }
+
+/** What adding [id] to [layout] costs, as shown in the Add gauge list. */
+internal fun addCostText(id: GaugeId, layout: DashboardLayout): String {
+    if (id.bmwValue != null) return "Read from the BMW ECU about every ${BMW_GAUGE_REFRESH_TEXT}"
+    val extraPids = (layout.add(id).pollCommands() - layout.pollCommands().toSet()).size
+    return if (extraPids == 0) {
+        "No extra polling"
+    } else {
+        "+$extraPids PID (~${extraPids * DashboardLayout.ESTIMATED_QUERY_MS} ms per cycle at most)"
+    }
+}
+
+private const val BMW_GAUGE_REFRESH_TEXT = "10-20 s"
 
 private fun gaugeIdOf(key: Any): GaugeId? = GaugeId.entries.firstOrNull { it.name == key }
 
@@ -292,9 +304,8 @@ private fun ReorderableCollectionItemScope.ShownGaugeRow(
 }
 
 @Composable
-private fun HiddenGaugeRow(id: GaugeId, extraPids: Int, onAdd: () -> Unit) {
+private fun HiddenGaugeRow(id: GaugeId, cost: String, onAdd: () -> Unit) {
     val spec = id.spec
-    val cost = if (extraPids == 0) "No extra polling" else "+$extraPids PID (~${extraPids * DashboardLayout.ESTIMATED_QUERY_MS} ms per cycle at most)"
     Card(
         colors = CardDefaults.cardColors(containerColor = DashboardColors.card),
         shape = RoundedCornerShape(12.dp),

@@ -3,7 +3,12 @@ package com.bimmerpulse.domain.model
 enum class GaugeStyle { ARC, TILE }
 
 /** A gauge the dashboard can show, with the standard PIDs it needs. */
-enum class GaugeId(val commands: List<ObdCommand>, val defaultStyle: GaugeStyle) {
+enum class GaugeId(
+    val commands: List<ObdCommand>,
+    val defaultStyle: GaugeStyle,
+    /** The BMW value this gauge shows, null for gauges of standard PIDs. */
+    val bmwValue: BmwValue? = null
+) {
     RPM(listOf(ObdCommand.ENGINE_RPM), GaugeStyle.ARC),
     SPEED(listOf(ObdCommand.VEHICLE_SPEED), GaugeStyle.ARC),
     BOOST(listOf(ObdCommand.MANIFOLD_PRESSURE, ObdCommand.BAROMETRIC_PRESSURE), GaugeStyle.ARC),
@@ -24,7 +29,12 @@ enum class GaugeId(val commands: List<ObdCommand>, val defaultStyle: GaugeStyle)
     CATALYST(listOf(ObdCommand.CATALYST_TEMP), GaugeStyle.TILE),
     AMBIENT(listOf(ObdCommand.AMBIENT_AIR_TEMP), GaugeStyle.TILE),
     FUEL_LEVEL(listOf(ObdCommand.FUEL_LEVEL), GaugeStyle.TILE),
-    RUN_TIME(listOf(ObdCommand.RUN_TIME), GaugeStyle.TILE)
+    RUN_TIME(listOf(ObdCommand.RUN_TIME), GaugeStyle.TILE),
+    OIL_TEMP(emptyList(), GaugeStyle.TILE, BmwValue.OIL_TEMP),
+    TIRE_FL(emptyList(), GaugeStyle.TILE, BmwValue.TIRE_FRONT_LEFT),
+    TIRE_FR(emptyList(), GaugeStyle.TILE, BmwValue.TIRE_FRONT_RIGHT),
+    TIRE_RL(emptyList(), GaugeStyle.TILE, BmwValue.TIRE_REAR_LEFT),
+    TIRE_RR(emptyList(), GaugeStyle.TILE, BmwValue.TIRE_REAR_RIGHT)
 }
 
 data class GaugeItem(val id: GaugeId, val style: GaugeStyle = id.defaultStyle)
@@ -74,6 +84,9 @@ data class DashboardLayout(val items: List<GaugeItem>) {
         val needed = items.flatMap { it.id.commands }.toSet() + ALERT_COMMANDS
         return ObdCommand.DASHBOARD.filter { it in needed }
     }
+
+    /** The BMW values the gauges show. */
+    fun bmwValues(): Set<BmwValue> = items.mapNotNullTo(linkedSetOf()) { it.id.bmwValue }
 
     /** Average adapter queries per polling cycle, given [ObdCommand.DASHBOARD_EVERY_NTH_CYCLE]. */
     fun averageQueriesPerCycle(): Double = pollCommands().sumOf { command ->

@@ -32,6 +32,8 @@ data class SensorMetrics(
     val absoluteLoadPercent: Double? = null,
     val runTimeSeconds: Double? = null,
     val odometerKm: Double? = null,
+    /** Latest value read from a BMW ECU, per value; absent until read. */
+    val bmwValues: Map<BmwValue, Double> = emptyMap(),
     val updatedAtMs: Long = 0L
 ) {
     /** Boost relative to ambient air: manifold minus barometric pressure; negative = vacuum. Null until both are known. */

@@ -5,6 +5,7 @@ import com.bimmerpulse.data.probe.BmwDidResponse
 import com.bimmerpulse.data.probe.DidRequest
 import com.bimmerpulse.data.session.ObdSession
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
+import com.bimmerpulse.domain.model.BmwValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -21,6 +22,9 @@ import kotlinx.coroutines.withContext
  * 2. then what was not tried yet in this drive, the values read only once last;
  * 3. then whatever has been due longest. Nothing due, nothing read.
  *
+ * BMW values shown as gauges ([gauged]) come first while the dashboard is shown, also without recording: one turn
+ * per group ([Group]), the tires together, and not while not [allowed]. They are read apart from the DID list.
+ *
  * Only a complete positive answer is recorded, as signal "<ecu>:22<did>". A DID that fails [MAX_FAILURES] times in a
  * row is left out until the adapter is set up again. Nothing is read while not [enabled] or from a mock adapter.
  */
@@ -35,8 +39,19 @@ class BmwDriveReader(
     private val drive: () -> Any? = { null },
     private val clock: () -> Long = System::currentTimeMillis,
     /** A monotonic millisecond clock for the intervals. */
-    private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000 }
+    private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000 },
+    /** The BMW values shown as gauges: they are read on their own schedule while the dashboard is shown. */
+    private val gauged: () -> Set<BmwValue> = { emptySet() },
+    /** False while diagnostics are open: nothing is read then. */
+    private val allowed: () -> Boolean = { true }
 ) {
+    /**
+     * The latest value of each BMW value that was read (or, with a mock adapter, a demo value for the gauges). A
+     * failed read leaves the old value; a value never read is missing.
+     */
+    var values: Map<BmwValue, Double> = emptyMap()
+        private set
+
     /** How long after a read a DID is due again; an unchanged value doubles its interval up to [maxMs]. */
     private enum class Frequency(val startMs: Long, val maxMs: Long = startMs) {
         OIL(60_000),
@@ -45,6 +60,19 @@ class BmwDriveReader(
         /** Stored history that hardly changes: read once per drive, retried until that worked. */
         ONCE(0),
         OTHER(300_000, 1_800_000)
+    }
+
+    /** BMW values that are read together, one turn for the whole group, as often as [intervalMs] while shown. */
+    private enum class Group(val intervalMs: Long, val values: List<BmwValue>) {
+        OIL(10_000, listOf(BmwValue.OIL_TEMP)),
+
+        /** All on ECU 29: the addressing is set once for the group. */
+        TIRES(
+            20_000,
+            listOf(
+                BmwValue.TIRE_FRONT_LEFT, BmwValue.TIRE_FRONT_RIGHT, BmwValue.TIRE_REAR_LEFT, BmwValue.TIRE_REAR_RIGHT
+            )
+        )
     }
 
     /** What is known about a DID that was tried in this drive. */
@@ -59,7 +87,11 @@ class BmwDriveReader(
     private var list: List<DidRequest> = emptyList()
     private val states = mutableMapOf<Pair<String, String>, State>()
     private var currentDrive: Any? = null
+    /** When the last turn of the normal (not gauge) reads started. */
     private var lastReadMs: Long? = null
+
+    /** When a gauge group is due again; missing = now. */
+    private val groupDueMs = mutableMapOf<Group, Long>()
     private val failures = mutableMapOf<Pair<String, String>, Int>()
 
     /** The adapter refused the BMW addressing. */
@@ -77,6 +109,7 @@ class BmwDriveReader(
     /** The adapter has been set up (again): the list is read anew and what was left out gets another chance. */
     suspend fun onAdapterSetUp() {
         failures.clear()
+        groupDueMs.clear()
         rejected = false
         waitTimeSet = false
         flowHeaderSet = false
@@ -108,24 +141,37 @@ class BmwDriveReader(
      * set up again.
      */
     suspend fun readIfDue(session: ObdSession, adapter: BluetoothDeviceModel, restore: List<String>): Boolean {
-        if (rejected || adapter.isMock || !enabled()) return true
+        if (rejected || !allowed()) return true
+        val gauges = gauged()
+        if (adapter.isMock) {
+            values = gauges.associateWith { DEMO_VALUES.getValue(it) }
+            return true
+        }
+        val recording = enabled()
+        // Gauge values are read while the gauges are on the screen, also without recording.
+        val shownGauges = if (dashboardShown()) gauges else emptySet()
+        if (!recording && shownGauges.isEmpty()) return true
         val now = elapsedMs()
-        val interval = if (dashboardShown()) DASHBOARD_INTERVAL_MS else intervalMs
-        lastReadMs?.let { if (now - it < interval) return true }
         drive().let {
             if (it != currentDrive) {
                 currentDrive = it
                 states.clear()
             }
         }
-        val request = next(now) ?: return true
-        lastReadMs = now
+        // A gauge turn takes the place of a normal one; the normal reads keep their own interval.
+        val requests = gaugeTurn(shownGauges, now).ifEmpty {
+            val interval = if (dashboardShown()) DASHBOARD_INTERVAL_MS else intervalMs
+            if (!recording || lastReadMs?.let { now - it < interval } == true) return true
+            val request = next(now) ?: return true
+            lastReadMs = now
+            listOf(request)
+        }
 
         var restored = true
         try {
-            read(session, adapter, request, now)
+            read(session, adapter, requests, now)
         } catch (_: ForbiddenCommandException) {
-            failed(request, now) // an ECU the whitelist has no flow control for
+            requests.forEach { failed(it, now) } // an ECU the whitelist has no flow control for
         } finally {
             withContext(NonCancellable) {
                 for (command in restore) {
@@ -137,8 +183,25 @@ class BmwDriveReader(
     }
 
     /** A setup command without a reply ends this turn only; a later one tries again. */
-    private suspend fun read(session: ObdSession, adapter: BluetoothDeviceModel, request: DidRequest, startedMs: Long) {
-        val ecu = request.ecu
+    /** The DIDs of the gauge group that is due, or none. All DIDs of a turn are on the same ECU. */
+    private fun gaugeTurn(gauges: Set<BmwValue>, now: Long): List<DidRequest> {
+        val due = Group.entries.mapNotNull { group ->
+            val members = group.values.filter { it in gauges && (failures[it.ecu to it.did] ?: 0) < MAX_FAILURES }
+            val dueMs = groupDueMs[group] ?: Long.MIN_VALUE
+            if (members.isEmpty() || now < dueMs) null else Triple(group, dueMs, members)
+        }
+        val (group, _, members) = due.minByOrNull { it.second } ?: return emptyList()
+        groupDueMs[group] = now + group.intervalMs
+        return members.map { DidRequest(it.ecu, it.did) }
+    }
+
+    private suspend fun read(
+        session: ObdSession,
+        adapter: BluetoothDeviceModel,
+        requests: List<DidRequest>,
+        startedMs: Long
+    ) {
+        val ecu = requests.first().ecu
         changed = session
         if (!waitTimeSet) {
             if (!setUp(session, "ATST64")) return
@@ -161,12 +224,16 @@ class BmwDriveReader(
             flowModeSet = isOk(session.query("ATFCSM1", COMMAND_TIMEOUT_MS) ?: return)
         }
 
-        val answer = BmwDidResponse.parse(ecu, request.did, session.query("22${request.did}", DID_TIMEOUT_MS))
-        if (answer is BmwDidResponse.Positive && answer.complete) {
-            succeeded(request, answer.data, startedMs)
-            onSample(DriveSample(clock(), "$ecu:22${request.did}", answer.data), adapter)
-        } else {
-            failed(request, startedMs)
+        for (request in requests) {
+            val answer = BmwDidResponse.parse(ecu, request.did, session.query("22${request.did}", DID_TIMEOUT_MS))
+            if (answer is BmwDidResponse.Positive && answer.complete) {
+                succeeded(request, answer.data, startedMs)
+                if (enabled()) onSample(DriveSample(clock(), "$ecu:22${request.did}", answer.data), adapter)
+                BmwValue.entries.firstOrNull { it.ecu == ecu && it.did == request.did }
+                    ?.let { value -> value.decode(answer.data)?.let { values = values + (value to it) } }
+            } else {
+                failed(request, startedMs)
+            }
         }
     }
 
@@ -224,6 +291,15 @@ class BmwDriveReader(
         const val COMMAND_TIMEOUT_MS = 1_000L
         const val DID_TIMEOUT_MS = 2_000L
         const val DASHBOARD_INTERVAL_MS = 10_000L
+
+        /** What a mock adapter shows for the gauges: ordinary tire pressures and a warm oil. */
+        val DEMO_VALUES = mapOf(
+            BmwValue.OIL_TEMP to 90.0,
+            BmwValue.TIRE_FRONT_LEFT to 2.4,
+            BmwValue.TIRE_FRONT_RIGHT to 2.4,
+            BmwValue.TIRE_REAR_LEFT to 2.5,
+            BmwValue.TIRE_REAR_RIGHT to 2.5
+        )
         val TIRE_DIDS = setOf("DC98", "DC99", "DC9A", "DC9B")
 
         /** They hold dates and mileage-like numbers. */

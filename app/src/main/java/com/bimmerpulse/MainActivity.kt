@@ -99,7 +99,11 @@ class MainActivity : ComponentActivity() {
                             observeMetricsFor = { session, commands ->
                                 ObserveVehicleMetricsUseCase(
                                     app.sharedPolling.repository(session) {
-                                        PollSchedule(commands(), ObdCommand.DASHBOARD_EVERY_NTH_CYCLE)
+                                        PollSchedule(
+                                            commands(),
+                                            ObdCommand.DASHBOARD_EVERY_NTH_CYCLE,
+                                            app.dashboardBmwValues.value
+                                        )
                                     }
                                 )
                             }

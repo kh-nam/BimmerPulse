@@ -1,6 +1,7 @@
 package com.bimmerpulse.data.polling
 
 import com.bimmerpulse.data.session.ObdSession
+import com.bimmerpulse.domain.model.BmwValue
 import com.bimmerpulse.domain.model.ObdCommand
 import com.bimmerpulse.domain.model.VehicleMetricsEvent
 import com.bimmerpulse.domain.repository.VehicleRepository
@@ -16,7 +17,9 @@ import kotlinx.coroutines.withContext
 /** What to ask the car: the commands, and how often ("every Nth cycle"; a command not listed uses its own default). */
 data class PollSchedule(
     val commands: List<ObdCommand> = emptyList(),
-    val everyNthCycle: Map<ObdCommand, Int> = emptyMap()
+    val everyNthCycle: Map<ObdCommand, Int> = emptyMap(),
+    /** BMW values shown as gauges, read apart from the commands. */
+    val bmwValues: Set<BmwValue> = emptySet()
 )
 
 /**
@@ -55,6 +58,10 @@ class SharedPolling(
     }
 
     private val running = mutableMapOf<ObdSession, Poll>()
+
+    /** The BMW values that the collectors of all running polls want. */
+    fun wantedBmwValues(): Set<BmwValue> =
+        running.values.flatMapTo(linkedSetOf()) { poll -> poll.collectors.flatMap { it.schedule().bmwValues } }
 
     /** The last underlying poll of each session: the next one waits until it has released the session. */
     private val lastJobs = mutableMapOf<ObdSession, Job>()

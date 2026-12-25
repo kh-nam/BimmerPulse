@@ -40,6 +40,8 @@ import com.bimmerpulse.trip.CarRegistration
 import com.bimmerpulse.trip.TripForegroundService
 import com.bimmerpulse.domain.model.ConnectionState
 import com.bimmerpulse.domain.repository.ConnectionSettingsRepository
+import com.bimmerpulse.domain.model.BmwValue
+import com.bimmerpulse.domain.model.DashboardLayout
 import com.bimmerpulse.domain.repository.DashboardLayoutRepository
 import com.bimmerpulse.ui.connection.UserDisconnectFlag
 import kotlinx.coroutines.CoroutineScope
@@ -147,6 +149,12 @@ class BimmerPulseApplication : Application() {
         connectionSettingsRepository.settings.map { it.recordDrives }.stateIn(mainScope, SharingStarted.Eagerly, true)
     }
 
+    /** The BMW values the saved dashboard layout shows as gauges. */
+    val dashboardBmwValues: StateFlow<Set<BmwValue>> by lazy {
+        dashboardLayoutRepository.layout.map { it.bmwValues() }
+            .stateIn(mainScope, SharingStarted.Eagerly, DashboardLayout.DEFAULT.bmwValues())
+    }
+
     val driveStore: DriveStore by lazy { SqliteDriveStore(this) }
 
     private val driveRecorder: DriveRecorder by lazy {
@@ -158,6 +166,9 @@ class BimmerPulseApplication : Application() {
         BmwDriveReader(
             dids = { scanProgressRepository.confirmedDids() },
             enabled = { recordDrives.value && !diagnosticsOpen.value },
+            // What the polls of the screens ask for: the gauges of the dashboard.
+            gauged = { sharedPolling.wantedBmwValues() },
+            allowed = { !diagnosticsOpen.value },
             onSample = { sample, adapter -> driveRecorder.onSample(sample, adapter.name, adapter.isMock) },
             dashboardShown = { dashboardVisible.value },
             drive = { driveRecorder.driveNumber },

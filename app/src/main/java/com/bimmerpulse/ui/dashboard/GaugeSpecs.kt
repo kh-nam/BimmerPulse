@@ -2,6 +2,7 @@ package com.bimmerpulse.ui.dashboard
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.bimmerpulse.domain.model.BmwValue
 import com.bimmerpulse.domain.model.DashboardAlert
 import com.bimmerpulse.domain.model.DashboardAlerts
 import com.bimmerpulse.domain.model.GaugeId
@@ -91,7 +92,19 @@ internal val GaugeId.spec: GaugeSpec
         GaugeId.RUN_TIME -> GaugeSpec(
             "Run time", "min", 0, 0.0, 120.0, note = "Minutes since engine start", checkedOnCar = false
         ) { metrics -> metrics.runTimeSeconds?.let { it / 60.0 } }
+        GaugeId.OIL_TEMP -> GaugeSpec(
+            "Oil temp", "°C", 0, 40.0, 150.0, checkedOnCar = false,
+            note = "BMW value (ECU 18, DA25); may be the transmission oil, not checked on a car"
+        ) { it.bmwValues[BmwValue.OIL_TEMP] }
+        GaugeId.TIRE_FL -> tireSpec("Tire FL", "Front left tire pressure", BmwValue.TIRE_FRONT_LEFT)
+        GaugeId.TIRE_FR -> tireSpec("Tire FR", "Front right tire pressure", BmwValue.TIRE_FRONT_RIGHT)
+        GaugeId.TIRE_RL -> tireSpec("Tire RL", "Rear left tire pressure", BmwValue.TIRE_REAR_LEFT)
+        GaugeId.TIRE_RR -> tireSpec("Tire RR", "Rear right tire pressure", BmwValue.TIRE_REAR_RIGHT)
     }
+
+private fun tireSpec(label: String, note: String, value: BmwValue) = GaugeSpec(
+    label, "bar", 2, 1.0, 4.0, note = "$note (BMW value)"
+) { it.bmwValues[value] }
 
 /** One dashboard gauge in its chosen style. */
 @Composable
