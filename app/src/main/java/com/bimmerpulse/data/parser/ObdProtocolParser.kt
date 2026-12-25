@@ -21,7 +21,7 @@ object ObdProtocolParser {
      * 04 engine load, 0B intake manifold pressure, 33 barometric pressure, 23 fuel rail pressure,
      * 62 actual torque (%), 63 reference torque (Nm), 0F intake air temp, 46 ambient temp, 11 throttle,
      * 49 accelerator pedal D, 0E timing advance, 2F fuel level, 3C catalyst temp B1S1, 06/07 short/long term
-     * fuel trim B1, 44 commanded lambda, 43 absolute load, 1F run time.
+     * fuel trim B1, 44 commanded lambda, 43 absolute load, 1F run time, A6 odometer.
      */
     fun parseStandard(command: String, rawResponse: String): ObdParseResult {
         val cmd = clean(command)
@@ -62,6 +62,7 @@ object ObdProtocolParser {
             "44" -> reading(SensorType.COMMANDED_LAMBDA, 2) { (it[0] * 256 + it[1]) * 2.0 / 65_536.0 }
             "43" -> reading(SensorType.ABSOLUTE_LOAD, 2) { (it[0] * 256 + it[1]) * 100.0 / 255.0 }
             "1F" -> reading(SensorType.RUN_TIME, 2) { (it[0] * 256 + it[1]).toDouble() }
+            "A6" -> reading(SensorType.ODOMETER, 4) { bytes -> bytes.take(4).fold(0L) { acc, b -> acc * 256 + b } / 10.0 }
             else -> ObdParseResult.Malformed("Unsupported PID: $pid")
         }
     }

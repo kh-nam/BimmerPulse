@@ -1,5 +1,6 @@
 package com.bimmerpulse.data.repository
 
+import com.bimmerpulse.data.drive.BmwDriveReader
 import com.bimmerpulse.data.parser.ObdProtocolParser
 import com.bimmerpulse.data.session.AdapterInit
 import com.bimmerpulse.data.session.ObdSession
@@ -51,6 +52,8 @@ class VehicleRepositoryImpl(
     private val clock: () -> Long = System::currentTimeMillis,
     /** If set, read every cycle and used instead of [everyNthCycleOverrides] (a schedule that changes while polling). */
     private val everyNthCycleNow: (() -> Map<ObdCommand, Int>)? = null,
+    /** If set, BMW values are read between the cycles. */
+    private val bmwReader: BmwDriveReader? = null,
     /**
      * Called for every value the car answered: the command, the raw data bytes after the echo ("41 0C 1A F8" gives
      * 1A F8), the time ([clock]) and the adapter it came from.
@@ -59,6 +62,9 @@ class VehicleRepositoryImpl(
 ) : VehicleRepository {
 
     private val dataSource get() = session.source
+
+    /** Whether [selectEngineAddressing] kept the engine ECU alone. */
+    private var physicalEngine = false
 
     override fun observeMetrics(): Flow<VehicleMetricsEvent> = flow {
         if (!session.claim(SessionUser.DASHBOARD)) {
@@ -86,6 +92,7 @@ class VehicleRepositoryImpl(
         var failedCycles = 0
         var cycle = 0
         var previousCommands = emptySet<ObdCommand>()
+        var engineRanAt: Long? = null
 
         while (true) {
             val current = connectedDevice()
@@ -113,6 +120,7 @@ class VehicleRepositoryImpl(
                     val now = clock()
                     metrics = metrics.with(result.reading, now)
                     anySuccess = true
+                    if (command == ObdCommand.ENGINE_RPM && result.reading.value > 0) engineRanAt = now
                     ObdProtocolParser.dataBytes(command.code, raw)
                         ?.let { onSample(PolledSample(command, it, now, device)) }
                     emit(VehicleMetricsEvent.Update(metrics))
@@ -126,9 +134,19 @@ class VehicleRepositoryImpl(
                 emit(VehicleMetricsEvent.Stopped(StopReason.NO_RESPONSE))
                 return
             }
+            val running = engineRanAt?.let { clock() - it < ENGINE_OFF_AFTER_MS } == true
+            if (anySuccess && running && bmwReader?.readIfDue(session, device, pollingAddressing()) == false) {
+                initializeAdapter() // the BMW addressing may still be set
+            }
             delay(pollIntervalMs)
         }
     }
+
+    /** Puts the addressing of the poll back after BMW requests. */
+    private fun pollingAddressing(): List<String> =
+        listOf("ATFCSM0", "ATCEA") +
+            (if (physicalEngine) AdapterInit.PHYSICAL_ENGINE_COMMANDS else AdapterInit.FUNCTIONAL_COMMANDS) +
+            listOf("ATH0", "ATST32")
 
     private fun everyNthCycle(command: ObdCommand, schedule: Map<ObdCommand, Int>): Int =
         (schedule[command] ?: command.everyNthCycle).coerceAtLeast(1)
@@ -154,6 +172,7 @@ class VehicleRepositoryImpl(
         val warmUp = session.query(AdapterInit.WARM_UP_COMMAND, AdapterInit.PROTOCOL_TIMEOUT_MS)
         if (!AdapterInit.isWarmUpOk(warmUp)) return false
         selectEngineAddressing()
+        bmwReader?.onAdapterSetUp()
         return true
     }
 
@@ -163,14 +182,20 @@ class VehicleRepositoryImpl(
      * addressing is restored so polling still works.
      */
     private suspend fun selectEngineAddressing() {
+        physicalEngine = false
         for (command in AdapterInit.PHYSICAL_ENGINE_COMMANDS) {
             session.query(command, queryTimeoutMs) ?: return restoreFunctionalAddressing()
         }
         val check = session.query(AdapterInit.WARM_UP_COMMAND, queryTimeoutMs)
-        if (!AdapterInit.isWarmUpOk(check)) restoreFunctionalAddressing()
+        if (AdapterInit.isWarmUpOk(check)) physicalEngine = true else restoreFunctionalAddressing()
     }
 
     private suspend fun restoreFunctionalAddressing() {
         for (command in AdapterInit.FUNCTIONAL_COMMANDS) session.query(command, queryTimeoutMs)
+    }
+
+    private companion object {
+        /** RPM 0 for this long and the BMW ECUs are left alone. */
+        const val ENGINE_OFF_AFTER_MS = 300_000L
     }
 }

@@ -36,7 +36,7 @@ data class BmwScanResult(
  * asked again next time. With [skipSilentEcus] an ECU that stops answering is told apart from a silent car by a
  * standard 0100 request, and only then skipped. With [motionCheck] the scan only runs while the car stands still; it is
  * asked before the first request and then every [VehicleSpeed.CHECK_EVERY_REQUESTS]. The adapter is always put back to
- * its default addressing, also on cancellation.
+ * its default addressing, also on cancellation. Requests matching [skip] are not sent and count as done.
  */
 class BmwDidScanner(
     private val session: ObdSession,
@@ -46,7 +46,8 @@ class BmwDidScanner(
     private val maxConsecutiveNoAnswers: Int = 20,
     private val skipSilentEcus: Boolean = false,
     /** Null = the speed is not checked. */
-    private val motionCheck: (suspend () -> VehicleMotion)? = null
+    private val motionCheck: (suspend () -> VehicleMotion)? = null,
+    private val skip: (DidRequest) -> Boolean = { false }
 ) {
     suspend fun scan(
         requests: List<DidRequest>,
@@ -71,6 +72,12 @@ class BmwDidScanner(
         try {
             var index = startIndex
             while (index < requests.size) {
+                if (skip(requests[index])) {
+                    // Done, but it must not carry the resume position past DIDs that got no answer.
+                    if (nextIndex == index) nextIndex = index + 1
+                    index++
+                    continue
+                }
                 if (motionCheck != null && untilSpeedCheck == 0) {
                     when (motionCheck.invoke()) {
                         VehicleMotion.MOVING -> return result(BmwScanOutcome.VEHICLE_MOVING)

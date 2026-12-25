@@ -93,6 +93,16 @@ class SqliteDriveStore(context: Context) : DriveStore {
         result.sortedBy { it.timeMs } // stable: samples of one signal keep their order
     }
 
+    override suspend fun samples(driveId: Long, signal: String): List<DriveSample> = io {
+        val result = mutableListOf<DriveSample>()
+        helper.readableDatabase.rawQuery(
+            "SELECT data FROM chunk WHERE drive_id = ? AND signal = ? ORDER BY block", arrayOf("$driveId", signal)
+        ).use { cursor ->
+            while (cursor.moveToNext()) result += SampleCodec.decode(signal, cursor.getBlob(0))
+        }
+        result
+    }
+
     override suspend fun delete(driveIds: Collection<Long>) = io {
         val db = helper.writableDatabase
         db.beginTransaction()

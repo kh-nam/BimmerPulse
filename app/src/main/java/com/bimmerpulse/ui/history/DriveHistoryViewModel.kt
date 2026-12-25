@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bimmerpulse.data.drive.DriveInfo
 import com.bimmerpulse.data.drive.DriveStore
+import com.bimmerpulse.data.drive.drivenKm
+import com.bimmerpulse.domain.model.ObdCommand
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,6 +19,8 @@ data class DriveHistoryUiState(
     val drives: List<DriveInfo> = emptyList(),
     /** Ids of the selected drives; only ids that are in [drives]. */
     val selected: Set<Long> = emptySet(),
+    /** Distance driven by drive id; a drive without one is missing. */
+    val distancesKm: Map<Long, Double> = emptyMap(),
     val exporting: Boolean = false,
     /** A finished export waiting to be shared; cleared with [DriveHistoryViewModel.onShared]. */
     val exportedFile: File? = null,
@@ -25,7 +29,7 @@ data class DriveHistoryUiState(
 )
 
 /**
- * The drive history list: selection, deletion and export.
+ * The drive history list: distances, selection, deletion and export.
  *
  * @param export writes the given drives (in list order) to a shareable file.
  */
@@ -37,12 +41,18 @@ class DriveHistoryViewModel(
     private val _uiState = MutableStateFlow(DriveHistoryUiState())
     val uiState: StateFlow<DriveHistoryUiState> = _uiState.asStateFlow()
 
+    /** By drive id, what was last worked out and the sample count it was for: a drive being recorded grows. */
+    private val distances = mutableMapOf<Long, Pair<Int, Double?>>()
+
     init {
         viewModelScope.launch {
             try {
                 store.drives.collect { drives ->
                     val ids = drives.mapTo(mutableSetOf()) { it.id }
-                    _uiState.update { it.copy(drives = drives, selected = it.selected.intersect(ids)) }
+                    _uiState.update {
+                        it.copy(drives = drives, selected = it.selected.intersect(ids), distancesKm = it.distancesKm.filterKeys(ids::contains))
+                    }
+                    updateDistances(drives)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -53,6 +63,23 @@ class DriveHistoryViewModel(
                 }
             }
         }
+    }
+
+    private suspend fun updateDistances(drives: List<DriveInfo>) {
+        distances.keys.retainAll(drives.mapTo(mutableSetOf()) { it.id })
+        for (drive in drives) {
+            if (distances[drive.id]?.first == drive.sampleCount) continue
+            val km = try {
+                drivenKm(store.samples(drive.id, ObdCommand.ODOMETER.code))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null // this drive just has no distance
+            }
+            distances[drive.id] = drive.sampleCount to km
+        }
+        val known = distances.entries.mapNotNull { (id, value) -> value.second?.let { id to it } }.toMap()
+        _uiState.update { it.copy(distancesKm = known) }
     }
 
     fun toggle(id: Long) {

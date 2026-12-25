@@ -4,6 +4,7 @@ import com.bimmerpulse.domain.model.ObdParseResult
 import com.bimmerpulse.domain.model.SensorReading
 import com.bimmerpulse.domain.model.SensorType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -214,5 +215,39 @@ class ObdProtocolParserTest {
         assertEquals(ObdParseResult.NoData, ObdProtocolParser.parseUds("221003", "NO DATA\r>"))
         assertTrue(ObdProtocolParser.parseUds("221003", "62 10 04 50\r>") is ObdParseResult.Malformed)
         assertTrue(ObdProtocolParser.parseUds("010C", "41 0C 1A F8\r>") is ObdParseResult.Malformed)
+    }
+
+    // ---- odometer (01A6) ----
+
+    private fun odometerKm(raw: String): Double {
+        val result = ObdProtocolParser.parseStandard("01A6", raw)
+        assertTrue("not a reading: $result", result is ObdParseResult.Reading)
+        val reading = (result as ObdParseResult.Reading).reading
+        assertEquals(SensorType.ODOMETER, reading.type)
+        return reading.value
+    }
+
+    @Test
+    fun odometer_is_four_bytes_of_a_tenth_kilometre_each() {
+        assertEquals(23_456.7, odometerKm("41 A6 00 03 94 47\r\r>"), 0.001)
+        assertEquals(0.0, odometerKm("41 A6 00 00 00 00\r>"), 0.001)
+        assertEquals(0.1, odometerKm("41 A6 00 00 00 01\r>"), 0.001)
+    }
+
+    @Test
+    fun odometer_uses_all_32_bits_without_a_sign() {
+        assertEquals(1_677_721.6, odometerKm("41 A6 01 00 00 00\r>"), 0.001)
+        assertEquals(214_748_364.8, odometerKm("41 A6 80 00 00 00\r>"), 0.001)
+        assertEquals(429_496_729.5, odometerKm("41 A6 FF FF FF FF\r>"), 0.001)
+    }
+
+    @Test
+    fun an_odometer_answer_with_fewer_than_four_bytes_is_not_a_reading() {
+        assertEquals(23_456.7, odometerKm("41 A6 00 03 94 47\r>"), 0.001) // the full answer is one
+
+        listOf("41 A6 00 01 B3\r>", "41 A6 50\r>", "41 A6\r>").forEach { raw ->
+            val result = ObdProtocolParser.parseStandard("01A6", raw)
+            assertFalse("$raw gave $result", result is ObdParseResult.Reading)
+        }
     }
 }

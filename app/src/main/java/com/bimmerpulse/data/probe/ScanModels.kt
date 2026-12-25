@@ -59,17 +59,24 @@ interface ScanProgressRepository {
     suspend fun clear(key: String)
     suspend fun loadSelection(): ScanSelection?
     suspend fun saveSelection(selection: ScanSelection)
+
+    /** Every BMW DID that has ever answered, once each. [clear] does not forget them. */
+    suspend fun confirmedDids(): List<DidRequest>
 }
 
 /** Not persistent; for tests and as a default. */
 class InMemoryScanProgressRepository : ScanProgressRepository {
     private val saved = mutableMapOf<String, ScanProgress>()
     private var selection: ScanSelection? = null
+    private val confirmed = LinkedHashMap<Pair<String, String>, DidRequest>()
 
     override suspend fun load(key: String) = saved[key]
     override suspend fun save(key: String, progress: ScanProgress) {
         saved[key] = progress
+        progress.confirmed().forEach { confirmed.putIfAbsent(it.ecu to it.did, it) }
     }
+
+    override suspend fun confirmedDids() = confirmed.values.toList()
 
     override suspend fun clear(key: String) {
         saved.remove(key)
@@ -80,3 +87,6 @@ class InMemoryScanProgressRepository : ScanProgressRepository {
         this.selection = selection
     }
 }
+
+/** The answered DIDs of a BMW scan; a standard scan has no ECU and gives none. */
+fun ScanProgress.confirmed(): List<DidRequest> = found.mapNotNull { d -> d.ecu?.let { DidRequest(it, d.did, d.label) } }

@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
  *
  * The vehicle speed (010D) is only answered with standard addressing and headers off. The engine ECU can also be
  * addressed physically (ATSH7E0, optionally ATCRA7E8); such a request is recorded with ecu "7E0".
+ * With [answersPolling] it also serves the app's normal polling of Mode 01 values.
  */
 class FakeBmwAdapter(private val replyScope: CoroutineScope? = null) : BluetoothDataSource {
 
@@ -37,6 +38,33 @@ class FakeBmwAdapter(private val replyScope: CoroutineScope? = null) : Bluetooth
 
     /** One 22xxxx request; [ecu] is the ECU the adapter was addressed to, null for standard addressing. */
     data class Asked(val ecu: String?, val did: String)
+
+    /** The addressing the adapter was in when a request reached it. */
+    data class Addressing(
+        val header: String,
+        val extendedAddress: String,
+        val receiveFilter: String,
+        val headersOn: Boolean,
+        val flowControlMode: String
+    )
+
+    /**
+     * True: the engine ECU also answers the warm-up and Mode 01 values when addressed physically or by broadcast
+     * with headers off, and [connect] brings a lost link back.
+     */
+    var answersPolling = false
+
+    /** Engine speed reported for 010C; null = "NO DATA". Only with [answersPolling]. */
+    var rpm: Int? = 800
+
+    /** False: nobody answers requests addressed to 7E0, only broadcast works. Only with [answersPolling]. */
+    var engineAnswersPhysically = true
+
+    /** One entry per Mode 01 value request (not 0100). Only with [answersPolling]. */
+    val polledWith = mutableListOf<Addressing>()
+
+    /** How long a reply takes when there is a reply scope. */
+    var replyDelayMs = 5L
 
     val sent = mutableListOf<String>()
     val asked = mutableListOf<Asked>()
@@ -106,7 +134,10 @@ class FakeBmwAdapter(private val replyScope: CoroutineScope? = null) : Bluetooth
     override val connectionState: Flow<ConnectionState> = state.asStateFlow()
     override val incomingDataStream: Flow<String> = data.asSharedFlow()
     override fun getPairedDevices() = emptyList<BluetoothDeviceModel>()
-    override suspend fun connect(device: BluetoothDeviceModel) = true
+    override suspend fun connect(device: BluetoothDeviceModel): Boolean {
+        if (answersPolling) reconnect()
+        return true
+    }
     override suspend fun disconnect() {}
 
     override suspend fun sendCommand(command: String): Boolean {
@@ -120,7 +151,7 @@ class FakeBmwAdapter(private val replyScope: CoroutineScope? = null) : Bluetooth
         }
         if (body != null && !linkLost) {
             val reply = "$command\r$body\r\r>"
-            if (replyScope == null) data.tryEmit(reply) else replyScope.launch { delay(5); data.emit(reply) }
+            if (replyScope == null) data.tryEmit(reply) else replyScope.launch { delay(replyDelayMs); data.emit(reply) }
         }
         return true
     }
@@ -149,6 +180,7 @@ class FakeBmwAdapter(private val replyScope: CoroutineScope? = null) : Bluetooth
             flowControlMode = "0"
             "ELM327 v2.1"
         }
+        answersPolling && command.startsWith("01") -> polledReply(command)
         command == "0100" -> when {
             !vehicleAnswers -> "UNABLE TO CONNECT"
             nextWarmUpReplies.isNotEmpty() -> nextWarmUpReplies.removeFirst()
@@ -164,6 +196,7 @@ class FakeBmwAdapter(private val replyScope: CoroutineScope? = null) : Bluetooth
         command.startsWith("ATH") -> ok { headersOn = command == "ATH1" }
         command.startsWith("ATSH") -> ok { header = command.removePrefix("ATSH") }
         command.startsWith("ATCEA") -> ok { extendedAddress = command.removePrefix("ATCEA") }
+        command == "ATAR" -> ok { receiveFilter = "" }
         command.startsWith("ATCRA") -> ok { receiveFilter = command.removePrefix("ATCRA") }
         command.startsWith("ATFCSH") -> ok { flowControlHeader = command.removePrefix("ATFCSH") }
         command.startsWith("ATFCSD") -> ok { flowControlData = command.removePrefix("ATFCSD") }
@@ -171,6 +204,24 @@ class FakeBmwAdapter(private val replyScope: CoroutineScope? = null) : Bluetooth
         command == "ATFCSM1" && (flowControlHeader.isEmpty() || flowControlData.isEmpty()) -> "?"
         command.startsWith("ATFCSM") -> ok { flowControlMode = command.removePrefix("ATFCSM") }
         else -> "OK"
+    }
+
+    private fun polledReply(command: String): String? {
+        if (command == "0100") {
+            if (!vehicleAnswers) return "UNABLE TO CONNECT"
+            if (nextWarmUpReplies.isNotEmpty()) return nextWarmUpReplies.removeFirst()
+        } else {
+            polledWith.add(Addressing(header, extendedAddress, receiveFilter, headersOn, flowControlMode))
+        }
+        if (isPhysicalEngineAddressing && !engineAnswersPhysically) return null
+        val reachesEngine = isPhysicalEngineAddressing || isStandardAddressing
+        if (!vehicleAnswers || !reachesEngine || headersOn) return "NO DATA"
+        return when (command) {
+            "0100" -> "41 00 BE 3F A8 13"
+            "010C" -> rpm?.let { "41 0C ${hex(listOf((it * 4) shr 8, (it * 4) and 0xFF))}" } ?: "NO DATA"
+            "010D" -> speed?.let { "41 0D ${hex(listOf(it))}" } ?: "NO DATA"
+            else -> "41 ${command.drop(2)} 50"
+        }
     }
 
     private fun speedReply(): String {

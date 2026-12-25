@@ -111,6 +111,44 @@ class MockBluetoothDataSourceImplTest {
         assertEquals("62 10 03 50\r\n>", sendAndAwaitResponse("221003"))
     }
 
+    @Test
+    fun the_odometer_is_answered_with_something_the_parser_understands() = testScope.runTest {
+        odometerKm(sendAndAwaitResponse("01A6"))
+    }
+
+    @Test
+    fun the_mock_odometer_increases_as_time_passes_and_never_goes_back() = testScope.runTest {
+        var now = 0L
+        mockDataSource = MockBluetoothDataSourceImpl(testScope, animate = true, clockMs = { now })
+        mockDataSource.connect(mockDataSource.getPairedDevices().first())
+        val responses = mutableListOf<String>()
+        val collector = launch(testDispatcher) { mockDataSource.incomingDataStream.collect { responses.add(it) } }
+
+        fun TestScope.odometerAt(timeMs: Long): Double {
+            now = timeMs
+            val before = responses.size
+            launch(testDispatcher) { mockDataSource.sendCommand("01A6") }
+            advanceUntilIdle()
+            return odometerKm(responses[before])
+        }
+
+        val everySecond = (0..60).map { odometerAt(it * 1_000L) }
+        val after10Minutes = odometerAt(600_000)
+        val after20Minutes = odometerAt(1_200_000)
+        collector.cancel()
+
+        assertTrue("went back: $everySecond", everySecond.zipWithNext().all { (a, b) -> b >= a })
+        assertTrue("$after10Minutes after 10 min, ${everySecond.first()} at the start", after10Minutes > everySecond.first())
+        assertTrue("$after20Minutes after 20 min, $after10Minutes after 10", after20Minutes > after10Minutes)
+    }
+
+    private fun odometerKm(raw: String): Double {
+        val result = ObdProtocolParser.parseStandard("01A6", raw)
+        assertTrue("$raw gave $result", result is ObdParseResult.Reading)
+        return (result as ObdParseResult.Reading).reading.value
+    }
+
+
     private suspend fun TestScope.sendAndAwaitResponse(command: String): String {
         mockDataSource.connect(mockDataSource.getPairedDevices().first())
 

@@ -26,6 +26,15 @@ class SampleCodecTest {
     }
 
     @Test
+    fun values_of_hundreds_of_bytes_are_kept_complete() {
+        val samples = listOf(255, 256, 600, 4_000).mapIndexed { i, size ->
+            DriveSample(base + i * 2_000L, "18:22DA25", List(size) { (it + i) and 0xFF })
+        }
+
+        assertEquals(samples, SampleCodec.decode("18:22DA25", SampleCodec.encode(samples)))
+    }
+
+    @Test
     fun times_are_rounded_down_to_10_ms_without_adding_up_the_error() {
         val samples = (0 until 500).map { sample(base + 7 + it * 19L, 0x10) }
 

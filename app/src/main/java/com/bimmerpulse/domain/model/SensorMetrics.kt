@@ -31,6 +31,7 @@ data class SensorMetrics(
     /** Can exceed 100 % on a turbo engine. */
     val absoluteLoadPercent: Double? = null,
     val runTimeSeconds: Double? = null,
+    val odometerKm: Double? = null,
     val updatedAtMs: Long = 0L
 ) {
     /** Boost relative to ambient air: manifold minus barometric pressure; negative = vacuum. Null until both are known. */
@@ -68,6 +69,7 @@ data class SensorMetrics(
         SensorType.COMMANDED_LAMBDA -> copy(commandedLambda = reading.value, updatedAtMs = nowMs)
         SensorType.ABSOLUTE_LOAD -> copy(absoluteLoadPercent = reading.value, updatedAtMs = nowMs)
         SensorType.RUN_TIME -> copy(runTimeSeconds = reading.value, updatedAtMs = nowMs)
+        SensorType.ODOMETER -> copy(odometerKm = reading.value, updatedAtMs = nowMs)
     }
 
     private companion object {

@@ -9,7 +9,7 @@ private val EVERY_CYCLE = listOf(
 
 private val SLOW = listOf(
     ObdCommand.BAROMETRIC_PRESSURE, ObdCommand.COOLANT_TEMP, ObdCommand.INTAKE_AIR_TEMP,
-    ObdCommand.AMBIENT_AIR_TEMP, ObdCommand.BATTERY_VOLTAGE
+    ObdCommand.AMBIENT_AIR_TEMP, ObdCommand.BATTERY_VOLTAGE, ObdCommand.ODOMETER
 )
 
 /** What a recorded drive always contains, whatever gauges are shown. */

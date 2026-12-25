@@ -122,6 +122,54 @@ class DriveCsvTest {
         }
     }
 
+    // ---- odometer ----
+
+    private fun odometer(at: Long, vararg bytes: Int) = DriveSample(start + at, "01A6", bytes.toList())
+
+    @Test
+    fun the_odometer_has_a_column_in_km_and_one_with_its_raw_bytes() {
+        val samples = listOf(
+            rpm(0), odometer(100, 0x00, 0x03, 0x94, 0x47),
+            rpm(1_000),
+            rpm(2_000), odometer(2_100, 0x00, 0x03, 0x94, 0x48)
+        )
+
+        val header = lines(samples).first().trim().split(",")
+        assertTrue("$header", "odometer" in header && "odometer_raw" in header)
+
+        val rows = rows(samples)
+        assertEquals(3, rows.size)
+        assertEquals(23_456.7, rows[0].number("odometer"), 0.001)
+        assertEquals("00 03 94 47", rows[0]["odometer_raw"])
+        assertEquals("", rows[1]["odometer"])
+        assertEquals("", rows[1]["odometer_raw"])
+        assertEquals(23_456.8, rows[2].number("odometer"), 0.001)
+        assertEquals("00 03 94 48", rows[2]["odometer_raw"])
+    }
+
+    // ---- BMW values read while driving ----
+
+    @Test
+    fun a_bmw_value_has_an_empty_column_and_one_with_all_its_raw_bytes() {
+        val long = List(600) { it % 251 }
+        val samples = listOf(
+            rpm(0), DriveSample(start + 100, "18:22DA25", listOf(0x01, 0x0A, 0xFF)),
+            rpm(2_500), DriveSample(start + 2_600, "29:22DC98", long)
+        )
+
+        val header = lines(samples).first().trim().split(",")
+        listOf("18:22DA25", "18:22DA25_raw", "29:22DC98", "29:22DC98_raw").forEach {
+            assertTrue("$it not in $header", it in header)
+        }
+
+        val rows = rows(samples)
+        assertEquals(2, rows.size)
+        assertEquals("", rows[0]["18:22DA25"]) // no formula, only raw bytes
+        assertEquals("01 0A FF", rows[0]["18:22DA25_raw"])
+        assertEquals("", rows[1]["29:22DC98"])
+        assertEquals(long.joinToString(" ") { "%02X".format(it) }, rows[1]["29:22DC98_raw"])
+    }
+
     // ---- files ----
 
     private fun exporter(store: DriveStore, dir: File) = DriveExporter(store, dir, zone)

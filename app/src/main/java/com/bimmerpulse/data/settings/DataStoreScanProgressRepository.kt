@@ -6,11 +6,13 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.bimmerpulse.data.probe.DidRequest
 import com.bimmerpulse.data.probe.ScanProgress
 import com.bimmerpulse.data.probe.ScanProgressRepository
 import com.bimmerpulse.data.probe.ScanSelection
 import com.bimmerpulse.data.probe.ScanTarget
 import com.bimmerpulse.data.probe.ScannedDid
+import com.bimmerpulse.data.probe.confirmed
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import java.io.IOException
@@ -21,15 +23,52 @@ import java.net.URLEncoder
  * Stores scan progress in Preferences DataStore, one string entry per target and range:
  * first line "<nextIndex> <total>", then one line per found DID "<ecu|-> <did> <C|I> <hex bytes|-> [label]".
  * An unreadable file or entry counts as "nothing saved": a scan can always start over.
+ *
+ * The DIDs that ever answered are also kept in one entry of their own, "<ecu> <did> [label]" per line.
  */
 class DataStoreScanProgressRepository(private val dataStore: DataStore<Preferences>) : ScanProgressRepository {
 
     override suspend fun load(key: String): ScanProgress? =
-        read()[progressKey(key)]?.let { text -> runCatching { decode(text) }.getOrNull() }
+        read()[progressKey(key)]?.let(::decodeOrNull)
 
-    override suspend fun save(key: String, progress: ScanProgress) = write { it[progressKey(key)] = encode(progress) }
+    override suspend fun save(key: String, progress: ScanProgress) = write {
+        it.rememberEntry(key) // what is overwritten may be from an earlier app version
+        it.remember(progress.confirmed())
+        it[progressKey(key)] = encode(progress)
+    }
 
-    override suspend fun clear(key: String) = write { it.remove(progressKey(key)) }
+    override suspend fun clear(key: String) = write {
+        it.rememberEntry(key)
+        it.remove(progressKey(key))
+    }
+
+    override suspend fun confirmedDids(): List<DidRequest> {
+        val preferences = read()
+        val inProgress = preferences.asMap().entries
+            .filter { it.key.name.startsWith(PROGRESS_PREFIX) }
+            .sortedBy { it.key.name }
+            .flatMap { (it.value as? String)?.let(::decodeOrNull)?.confirmed().orEmpty() }
+        return (remembered(preferences) + inProgress).distinctBy { it.ecu to it.did }
+    }
+
+    private fun remembered(preferences: Preferences): List<DidRequest> =
+        preferences[CONFIRMED_KEY].orEmpty().split('\n').mapNotNull { line ->
+            val fields = line.split(' ')
+            if (fields.size < 2) null else DidRequest(fields[0], fields[1], fields.getOrNull(2)?.let { runCatching { unescape(it) }.getOrNull() })
+        }
+
+    private fun MutablePreferences.remember(dids: List<DidRequest>) {
+        if (dids.isEmpty()) return
+        val all = (remembered(this) + dids).distinctBy { it.ecu to it.did }
+        this[CONFIRMED_KEY] = all.joinToString("\n") { d -> "${d.ecu} ${d.did}" + d.label?.let { " ${escape(it)}" }.orEmpty() }
+    }
+
+    /** Progress saved by an earlier app version is not in the list of answered DIDs yet. */
+    private fun MutablePreferences.rememberEntry(key: String) {
+        this[progressKey(key)]?.let { text -> remember(decodeOrNull(text)?.confirmed().orEmpty()) }
+    }
+
+    private fun decodeOrNull(text: String): ScanProgress? = runCatching { decode(text) }.getOrNull()
 
     override suspend fun loadSelection(): ScanSelection? = read()[SELECTION_KEY]?.let { text ->
         runCatching {
@@ -84,7 +123,9 @@ class DataStoreScanProgressRepository(private val dataStore: DataStore<Preferenc
 
     private companion object {
         const val NONE = "-"
+        const val PROGRESS_PREFIX = "scan_progress:"
         val SELECTION_KEY = stringPreferencesKey("scan_selection")
-        fun progressKey(key: String) = stringPreferencesKey("scan_progress:$key")
+        val CONFIRMED_KEY = stringPreferencesKey("confirmed_dids")
+        fun progressKey(key: String) = stringPreferencesKey("$PROGRESS_PREFIX$key")
     }
 }

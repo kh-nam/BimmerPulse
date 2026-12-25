@@ -510,8 +510,11 @@ class ProbeViewModel(
         val startIndex = recorder.before.nextIndex
         note("SCAN start ${selection.progressKey} from ${startIndex + 1}/${requests.size} delay=${pause}ms")
         val speed = VehicleSpeed(session)
+        // What has answered before is read during drives, not scanned again.
+        val answered = scanProgress.confirmedDids().mapTo(mutableSetOf()) { it.ecu to it.did }
         val scanner = BmwDidScanner(
-            session, ::note, requestDelayMs = pause, skipSilentEcus = skipSilentEcus, motionCheck = speed::check
+            session, ::note, requestDelayMs = pause, skipSilentEcus = skipSilentEcus, motionCheck = speed::check,
+            skip = { (it.ecu to it.did) in answered }
         )
         val result = scanner.scan(requests, startIndex) { u ->
             onUpdate(u)

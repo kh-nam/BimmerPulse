@@ -14,6 +14,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.bimmerpulse.data.battery.AndroidBatteryReader
 import com.bimmerpulse.data.battery.BatteryLogger
 import com.bimmerpulse.data.datasource.AndroidBluetoothTransport
+import com.bimmerpulse.data.drive.BmwDriveReader
 import com.bimmerpulse.data.drive.BackgroundRecording
 import com.bimmerpulse.data.drive.DriveRecorder
 import com.bimmerpulse.data.drive.DriveSample
@@ -152,6 +153,15 @@ class BimmerPulseApplication : Application() {
         DriveRecorder(driveStore, mainScope, SystemClock::elapsedRealtime).also { it.setEnabled(false) } // until the setting has been read
     }
 
+    /** The BMW values a recorded drive also holds: those the scans have found. */
+    private val bmwDriveReader: BmwDriveReader by lazy {
+        BmwDriveReader(
+            dids = { scanProgressRepository.confirmedDids() },
+            enabled = { recordDrives.value && !diagnosticsOpen.value },
+            onSample = { sample, adapter -> driveRecorder.onSample(sample, adapter.name, adapter.isMock) }
+        )
+    }
+
     /**
      * The one poll per adapter session: phone dashboard, car screen and background recording all go through it,
      * and every value it reads is recorded.
@@ -164,6 +174,7 @@ class BimmerPulseApplication : Application() {
                     session,
                     commands = commands,
                     everyNthCycleNow = everyNth,
+                    bmwReader = bmwDriveReader,
                     onSample = { sample ->
                         if (backgroundRecording.shouldRecord(sample)) {
                             driveRecorder.onSample(

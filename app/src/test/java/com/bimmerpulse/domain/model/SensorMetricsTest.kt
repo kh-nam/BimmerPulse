@@ -57,7 +57,7 @@ class SensorMetricsTest {
                 throttlePercent = 13.0, acceleratorPedalPercent = 14.0, timingAdvanceDeg = 15.0,
                 fuelLevelPercent = 16.0, catalystTempC = 17.0, shortTermFuelTrimPercent = 18.0,
                 longTermFuelTrimPercent = 19.0, commandedLambda = 20.0, absoluteLoadPercent = 21.0,
-                runTimeSeconds = 22.0, updatedAtMs = 5L
+                runTimeSeconds = 22.0, odometerKm = SensorType.ODOMETER.ordinal + 1.0, updatedAtMs = 5L
             ),
             all
         )
@@ -73,5 +73,16 @@ class SensorMetricsTest {
         assertTrue(ObdCommand.EXTENDED.none { it in ObdCommand.CORE })
         // Every sensor type is fed by exactly one command.
         assertEquals(SensorType.entries.size, ObdCommand.entries.size)
+    }
+
+    @Test
+    fun the_odometer_is_unknown_until_read_and_leaves_the_other_values_alone() {
+        val before = SensorMetrics().with(SensorType.RPM, 800.0)
+        assertNull(before.odometerKm)
+
+        val after = before.with(SensorType.ODOMETER, 23_456.7)
+
+        assertEquals(23_456.7, after.odometerKm!!, 1e-9)
+        assertEquals(800.0, after.rpm!!, 1e-9)
     }
 }

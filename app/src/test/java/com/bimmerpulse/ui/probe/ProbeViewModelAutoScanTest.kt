@@ -500,7 +500,8 @@ class ProbeViewModelAutoScanTest {
 
         autoScan()
 
-        assertEquals(listOf(Asked("29", "4000")) + transmissionAsked + chassisAsked, adapter.asked)
+        // 29 DC98 has answered in the known list, so the chassis range does not ask it again.
+        assertEquals(listOf(Asked("29", "4000")) + transmissionAsked + (chassisAsked - Asked("29", "DC98")), adapter.asked)
         assertEquals(AutoScanStatus.COMPLETED, auto.status)
     }
 
@@ -601,7 +602,10 @@ class ProbeViewModelAutoScanTest {
         assertTrue("${auto.highlights}", auto.highlights.isEmpty())
         adapter.clearHistory()
         autoScan()
-        assertEquals(knownAsked, adapter.asked)
+        // The answered 18 DA25 is remembered and not asked again.
+        assertEquals(knownAsked - Asked("18", "DA25"), adapter.asked)
+        assertEquals(AutoScanStatus.COMPLETED, auto.status)
+        assertEquals(12, auto.done)
     }
 
     @Test
@@ -728,7 +732,8 @@ class ProbeViewModelAutoScanTest {
         for (pause in listOf(true, false)) {
             if (pause) pauseInSecondStage() else autoScan()
             assertNotEquals(0, auto.done)
-            assertEquals(1, auto.highlights.size)
+            // In the second round 18 DA25 is remembered and not read by the scan.
+            if (pause) assertEquals(1, auto.highlights.size)
 
             viewModel.resetAutoScan()
             idle()
@@ -745,7 +750,9 @@ class ProbeViewModelAutoScanTest {
 
         adapter.clearHistory()
         autoScan()
-        assertEquals(allAsked, adapter.asked)
+        assertEquals(allAsked - Asked("18", "DA25"), adapter.asked)
+        assertEquals(AutoScanStatus.COMPLETED, auto.status)
+        assertEquals(12, auto.done)
     }
 
     @Test
@@ -936,12 +943,12 @@ class ProbeViewModelAutoScanTest {
 
         autoScan()
 
+        // The known list starts over, but the answered 18 DA25 is remembered and not asked again.
         assertEquals(
-            knownAsked + Asked("29", "DC9A") + transmissionAsked.drop(3) + chassisAsked,
+            knownAsked.drop(1) + Asked("29", "DC9A") + transmissionAsked.drop(3) + chassisAsked,
             adapter.asked
         )
         assertEquals(AutoScanStatus.COMPLETED, auto.status)
         assertEquals(13, auto.done)
-        assertEquals(1, auto.foundCount)
     }
 }

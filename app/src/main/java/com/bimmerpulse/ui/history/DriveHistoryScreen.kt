@@ -143,7 +143,12 @@ fun DriveHistoryScreen(viewModel: DriveHistoryViewModel, onBack: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(state.drives, key = { it.id }) { drive ->
-                    DriveRow(drive, selected = drive.id in state.selected, onToggle = { viewModel.toggle(drive.id) })
+                    DriveRow(
+                        drive,
+                        distanceKm = state.distancesKm[drive.id],
+                        selected = drive.id in state.selected,
+                        onToggle = { viewModel.toggle(drive.id) }
+                    )
                 }
             }
         }
@@ -164,7 +169,7 @@ fun DriveHistoryScreen(viewModel: DriveHistoryViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun DriveRow(drive: DriveInfo, selected: Boolean, onToggle: () -> Unit) {
+private fun DriveRow(drive: DriveInfo, distanceKm: Double?, selected: Boolean, onToggle: () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = CardBackground),
         shape = RoundedCornerShape(12.dp),
@@ -181,6 +186,7 @@ private fun DriveRow(drive: DriveInfo, selected: Boolean, onToggle: () -> Unit) 
                 Text(
                     text = listOfNotNull(
                         duration(drive.durationMs),
+                        distanceKm?.let { String.format(Locale.US, "%.1f km", it) },
                         size(drive.sizeBytes),
                         "Mock".takeIf { drive.isMock }
                     ).joinToString(" · "),

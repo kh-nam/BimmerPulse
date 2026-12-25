@@ -434,8 +434,14 @@ class ProbeViewModelScanTest {
             adapter.clearHistory()
             adapter.answers.clear()
             scan(target)
-            assertEquals("$target", List(6) { "400$it" }, adapter.askedDids)
-            assertTrue("$target ${state.foundDids}", state.foundDids.isEmpty())
+            val all = List(6) { "400$it" }
+            if (target == ScanTarget.STANDARD) {
+                assertEquals("$target", all, adapter.askedDids)
+                assertTrue("$target ${state.foundDids}", state.foundDids.isEmpty())
+            } else {
+                // A DID a BMW ECU has answered is remembered and not asked again, even after a reset.
+                assertEquals("$target", all - "4001", adapter.askedDids)
+            }
         }
     }
 

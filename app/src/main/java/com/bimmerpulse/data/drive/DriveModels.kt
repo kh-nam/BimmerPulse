@@ -36,5 +36,8 @@ interface DriveStore {
     /** All samples of a drive in time order; empty if it does not exist. */
     suspend fun samples(driveId: Long): List<DriveSample>
 
+    /** The samples of one [signal] of a drive, in time order. */
+    suspend fun samples(driveId: Long, signal: String): List<DriveSample> = samples(driveId).filter { it.signal == signal }
+
     suspend fun delete(driveIds: Collection<Long>)
 }

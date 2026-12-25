@@ -1,6 +1,7 @@
 package com.bimmerpulse.ui.history
 
 import com.bimmerpulse.data.drive.DriveInfo
+import com.bimmerpulse.data.drive.DriveSample
 import com.bimmerpulse.data.drive.DriveStore
 import com.bimmerpulse.data.drive.InMemoryDriveStore
 import kotlinx.coroutines.CompletableDeferred
@@ -192,5 +193,108 @@ class DriveHistoryViewModelTest {
         export = { File("drive.csv") }
         vm.exportSelected()
         assertEquals(File("drive.csv"), vm.state.exportedFile)
+    }
+
+    // ---- distance ----
+
+    /** An odometer value as stored: [tenthsKm] in four bytes, big-endian. */
+    private fun odometer(timeMs: Long, tenthsKm: Long) =
+        DriveSample(timeMs, "01A6", listOf(24, 16, 8, 0).map { ((tenthsKm shr it) and 0xFF).toInt() })
+
+    private fun rpm(timeMs: Long) = DriveSample(timeMs, "010C", listOf(0x1A, 0xF8))
+
+    private val DriveHistoryViewModel.distances get() = state.distancesKm
+
+    private fun DriveHistoryViewModel.assertDistance(km: Double, drive: Long) {
+        val actual = distances[drive]
+        assertNotNull("no distance for drive $drive in $distances", actual)
+        assertEquals(km, actual!!, 0.001)
+    }
+
+    @Test
+    fun each_drive_shows_the_last_odometer_value_minus_the_first() = runTest {
+        val long = store.seed(
+            4_000_000,
+            listOf(
+                rpm(4_000_000), odometer(4_000_100, 232_898), rpm(4_001_000), odometer(4_100_000, 233_200),
+                odometer(4_200_000, 233_510), rpm(4_200_100)
+            )
+        )
+        val short = store.seed(5_000_000, listOf(odometer(5_000_000, 233_510), odometer(5_100_000, 233_522)))
+
+        val vm = viewModel()
+
+        vm.assertDistance(61.2, long.id)
+        vm.assertDistance(1.2, short.id)
+        assertEquals(setOf(long.id, short.id), vm.distances.keys) // the others have no odometer value
+    }
+
+    @Test
+    fun a_drive_with_fewer_than_two_odometer_values_has_no_distance() = runTest {
+        val none = store.seed(4_000_000, listOf(rpm(4_000_000), rpm(4_001_000)))
+        val one = store.seed(5_000_000, listOf(rpm(5_000_000), odometer(5_000_100, 233_510), rpm(5_001_000)))
+        val standing = store.seed(6_000_000, listOf(odometer(6_000_000, 233_510), odometer(6_100_000, 233_510)))
+
+        val vm = viewModel()
+
+        vm.assertDistance(0.0, standing.id) // two values: a distance, even if it is zero
+        assertFalse(none.id in vm.distances)
+        assertFalse(one.id in vm.distances)
+    }
+
+    @Test
+    fun the_distance_of_a_drive_being_recorded_follows_its_new_values() = runTest {
+        val vm = viewModel()
+        val id = store.createDrive(4_000_000, "OBDLink", false)
+        store.append(id, listOf(rpm(4_000_000), odometer(4_000_100, 233_500)))
+        assertFalse(id in vm.distances)
+
+        store.append(id, listOf(odometer(4_100_000, 233_505)))
+        vm.assertDistance(0.5, id)
+
+        store.append(id, listOf(rpm(4_150_000)))
+        vm.assertDistance(0.5, id)
+
+        store.append(id, listOf(odometer(4_200_000, 233_512)))
+        vm.assertDistance(1.2, id)
+    }
+
+    @Test
+    fun a_deleted_drive_loses_its_distance() = runTest {
+        val gone = store.seed(4_000_000, listOf(odometer(4_000_000, 100), odometer(4_100_000, 110)))
+        val kept = store.seed(5_000_000, listOf(odometer(5_000_000, 110), odometer(5_100_000, 130)))
+        val vm = viewModel()
+        vm.toggle(gone.id)
+
+        vm.deleteSelected()
+
+        assertEquals(setOf(kept.id), vm.distances.keys)
+        vm.assertDistance(2.0, kept.id)
+    }
+
+    @Test
+    fun a_drive_whose_values_cannot_be_read_has_no_distance_and_the_list_still_works() = runTest {
+        val bad = store.seed(4_000_000, listOf(odometer(4_000_000, 100), odometer(4_100_000, 110)))
+        val good = store.seed(5_000_000, listOf(odometer(5_000_000, 110), odometer(5_100_000, 130)))
+        val partly = object : DriveStore by store {
+            override suspend fun samples(driveId: Long): List<DriveSample> =
+                if (driveId == bad.id) throw IOException("damaged row") else store.samples(driveId)
+
+            override suspend fun samples(driveId: Long, signal: String): List<DriveSample> =
+                samples(driveId).filter { it.signal == signal }
+        }
+
+        val vm = DriveHistoryViewModel(partly) { File("drive.csv") }
+
+        assertEquals(listOf(good, bad, newer, middle, older), vm.state.drives)
+        vm.assertDistance(2.0, good.id)
+        assertFalse(bad.id in vm.distances)
+
+        // Still following the store.
+        val latest = store.seed(6_000_000, listOf(odometer(6_000_000, 130), odometer(6_100_000, 133)))
+        assertEquals(latest, vm.state.drives.first())
+        vm.assertDistance(0.3, latest.id)
+        vm.selectAll()
+        assertTrue(bad.id in vm.state.selected)
     }
 }

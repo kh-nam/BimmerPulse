@@ -100,6 +100,7 @@ class MockBluetoothDataSourceImpl(
                 cleanCmd == "0144" -> "41 44 80 00\r\n>" // lambda 1.00
                 cleanCmd == "0143" -> "41 43 00 33\r\n>" // 20 % absolute load
                 cleanCmd == "011F" -> "41 1F 02 58\r\n>" // 600 s run time
+                cleanCmd == "01A6" -> odometerResponse()
                 // Mode 22 (UDS ReadDataByIdentifier): positive response = 62 + DID + data.
                 // The DID values are placeholders; real BMW DIDs are verified in Step 2+.
                 cleanCmd.length == 6 && cleanCmd.startsWith("22") ->
@@ -110,6 +111,13 @@ class MockBluetoothDataSourceImpl(
             _incomingDataStream.emit(mockResponse)
         }
         return true
+    }
+
+    /** A made-up total distance that grows by 1 km a minute. */
+    private fun odometerResponse(): String {
+        val tenthsKm = MOCK_ODOMETER_START_TENTHS_KM + (clockMs() - startMs) / MOCK_MS_PER_TENTH_KM
+        val bytes = listOf(24, 16, 8, 0).joinToString(" ") { "%02X".format((tenthsKm shr it) and 0xFF) }
+        return "41 A6 $bytes\r\n>"
     }
 
     /** Animated value for the dashboard PIDs at [seconds] since creation; null for everything else. */
@@ -145,5 +153,7 @@ class MockBluetoothDataSourceImpl(
 
     private companion object {
         const val CYCLE_SECONDS = 12.0
+        const val MOCK_ODOMETER_START_TENTHS_KM = 100_000L // 10000.0 km
+        const val MOCK_MS_PER_TENTH_KM = 6_000L
     }
 }

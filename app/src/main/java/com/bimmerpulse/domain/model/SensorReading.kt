@@ -22,7 +22,8 @@ enum class SensorType(val unit: String) {
     LONG_TERM_FUEL_TRIM("%"),
     COMMANDED_LAMBDA("λ"),
     ABSOLUTE_LOAD("%"),
-    RUN_TIME("s")
+    RUN_TIME("s"),
+    ODOMETER("km")
 }
 
 data class SensorReading(val type: SensorType, val value: Double) {
