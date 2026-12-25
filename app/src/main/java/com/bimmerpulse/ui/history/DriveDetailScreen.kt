@@ -292,6 +292,7 @@ private fun ChartCard(
             // Two layers: the line only changes with the chart, the cursor with every touch.
             Box(modifier = Modifier.fillMaxWidth().height(CHART_HEIGHT_DP.dp).padding(vertical = 6.dp)) {
                 ChartLine(chart, durationMs)
+                YAxisLabels(chart)
                 ChartCursor(chart, durationMs, selectedMs, selectedValue, onSelect, onClear)
             }
             Row(modifier = Modifier.fillMaxWidth()) {
@@ -311,6 +312,22 @@ private fun chartY(chart: DriveChart, value: Double, height: Float): Float {
     val span = if (flat) 1.0 else chart.max - chart.min
     val bottom = if (flat) chart.min - 0.5 else chart.min
     return (height - ((value - bottom) / span * height)).toFloat()
+}
+
+/** The largest and the smallest value at the top and the bottom edge; a flat chart has its one value in the middle. */
+@Composable
+private fun YAxisLabels(chart: DriveChart) {
+    val flat = chart.max - chart.min < 1e-9
+    val max = remember(chart) { number(chart.max, chart.unit) }
+    val min = remember(chart) { number(chart.min, chart.unit) }
+    Box(Modifier.fillMaxSize()) {
+        if (flat) {
+            Text(max, color = Color.Gray, fontSize = 9.sp, modifier = Modifier.align(Alignment.CenterStart))
+        } else {
+            Text(max, color = Color.Gray, fontSize = 9.sp, modifier = Modifier.align(Alignment.TopStart))
+            Text(min, color = Color.Gray, fontSize = 9.sp, modifier = Modifier.align(Alignment.BottomStart))
+        }
+    }
 }
 
 /** The grid and the line of a chart. Drawn once per chart and size, not again when a touch moves the cursor. */
