@@ -13,13 +13,11 @@ import com.bimmerpulse.domain.model.SensorMetrics
 import com.bimmerpulse.domain.model.StopReason
 import com.bimmerpulse.domain.model.VehicleMetricsEvent
 import com.bimmerpulse.domain.repository.VehicleRepository
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.withContext
 
 /** One answered request, as recorded. */
 data class PolledSample(val command: ObdCommand, val data: List<Int>, val timeMs: Long, val adapter: BluetoothDeviceModel)
@@ -76,11 +74,7 @@ class VehicleRepositoryImpl(
         try {
             poll()
         } finally {
-            try {
-                withContext(NonCancellable) { bmwReader?.onPollEnded(session) }
-            } finally {
-                session.release(SessionUser.DASHBOARD)
-            }
+            session.release(SessionUser.DASHBOARD)
         }
     }
 
@@ -159,11 +153,7 @@ class VehicleRepositoryImpl(
         }
     }
 
-    /**
-     * Puts the addressing of the poll back after BMW requests. Flow control and the wait time stay as the reader set
-     * them: no value of the poll needs flow control, and with adaptive timing the longer wait time should hardly slow
-     * answered requests (to be checked in a car log).
-     */
+    /** Puts the addressing of the poll back after BMW requests; the reader itself puts back flow control and wait time. */
     private fun pollingAddressing(): List<String> =
         listOf("ATCEA") +
             (if (physicalEngine) AdapterInit.PHYSICAL_ENGINE_COMMANDS else AdapterInit.FUNCTIONAL_COMMANDS) +
