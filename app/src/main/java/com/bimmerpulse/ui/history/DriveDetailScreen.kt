@@ -41,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -352,21 +353,25 @@ private fun ChartCursor(
     selectedValue: Double?,
     onSelect: (Long) -> Unit
 ) {
+    // Read at the time of each touch: a drive that is still recorded grows while a finger is down, and a
+    // pointerInput keyed on the duration would end the drag at every growth.
+    val currentDurationMs by rememberUpdatedState(durationMs)
+    val currentOnSelect by rememberUpdatedState(onSelect)
     fun timeAt(x: Float, width: Float): Long =
-        if (width <= 0f) 0L else (x / width * durationMs).toLong().coerceIn(0, durationMs)
+        if (width <= 0f) 0L else (x / width * currentDurationMs).toLong().coerceIn(0, currentDurationMs)
 
     Canvas(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(durationMs) {
-                detectTapGestures { onSelect(timeAt(it.x, size.width.toFloat())) }
+            .pointerInput(Unit) {
+                detectTapGestures { currentOnSelect(timeAt(it.x, size.width.toFloat())) }
             }
-            .pointerInput(durationMs) {
+            .pointerInput(Unit) {
                 detectHorizontalDragGestures(
-                    onDragStart = { onSelect(timeAt(it.x, size.width.toFloat())) }
+                    onDragStart = { currentOnSelect(timeAt(it.x, size.width.toFloat())) }
                 ) { change, _ ->
                     change.consume()
-                    onSelect(timeAt(change.position.x, size.width.toFloat()))
+                    currentOnSelect(timeAt(change.position.x, size.width.toFloat()))
                 }
             }
     ) {
