@@ -54,6 +54,11 @@ class DriveRecorder(
 
     private var enabled = true
     private var current: Drive? = null
+
+    /** 0 before the first drive, one more each time a sample starts a new one. */
+    var driveNumber = 0
+        private set
+
     private var idleJob: Job? = null
     private var flushJob: Job? = null
 
@@ -79,7 +84,10 @@ class DriveRecorder(
                 endDrive()
             }
         }
-        val drive = current ?: Drive(adapterName, isMock, sample.timeMs, elapsed).also { current = it }
+        val drive = current ?: Drive(adapterName, isMock, sample.timeMs, elapsed).also {
+            current = it
+            driveNumber++
+        }
         val time = drive.timeAt(elapsed)
         drive.pending.add(sample.copy(timeMs = time))
         drive.lastMs = time

@@ -13,11 +13,13 @@ import com.bimmerpulse.domain.model.SensorMetrics
 import com.bimmerpulse.domain.model.StopReason
 import com.bimmerpulse.domain.model.VehicleMetricsEvent
 import com.bimmerpulse.domain.repository.VehicleRepository
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withContext
 
 /** One answered request, as recorded. */
 data class PolledSample(val command: ObdCommand, val data: List<Int>, val timeMs: Long, val adapter: BluetoothDeviceModel)
@@ -74,7 +76,11 @@ class VehicleRepositoryImpl(
         try {
             poll()
         } finally {
-            session.release(SessionUser.DASHBOARD)
+            try {
+                withContext(NonCancellable) { bmwReader?.onPollEnded(session) }
+            } finally {
+                session.release(SessionUser.DASHBOARD)
+            }
         }
     }
 
@@ -109,11 +115,14 @@ class VehicleRepositoryImpl(
                 continue
             }
             var anySuccess = false
+            var askedSlow = false
             val schedule = everyNthCycleNow?.invoke() ?: everyNthCycleOverrides
             for (command in cycleCommands) {
                 // Slow-changing value: not this cycle. A command just added to the list is asked at once, so a
                 // new gauge does not wait up to N cycles for its first value.
-                if (command in previousCommands && cycle % everyNthCycle(command, schedule) != 0) continue
+                val every = everyNthCycle(command, schedule)
+                if (command in previousCommands && cycle % every != 0) continue
+                if (every >= SLOW_EVERY_NTH) askedSlow = true
                 val raw = session.query(command.code, queryTimeoutMs) ?: continue
                 val result = ObdProtocolParser.parseStandard(command.code, raw)
                 if (result is ObdParseResult.Reading) {
@@ -135,18 +144,25 @@ class VehicleRepositoryImpl(
                 return
             }
             val running = engineRanAt?.let { clock() - it < ENGINE_OFF_AFTER_MS } == true
-            if (anySuccess && running && bmwReader?.readIfDue(session, device, pollingAddressing()) == false) {
+            // Not right after a slow value: the two delays of the gauges would add up.
+            if (anySuccess && running && !askedSlow &&
+                bmwReader?.readIfDue(session, device, pollingAddressing()) == false
+            ) {
                 initializeAdapter() // the BMW addressing may still be set
             }
             delay(pollIntervalMs)
         }
     }
 
-    /** Puts the addressing of the poll back after BMW requests. */
+    /**
+     * Puts the addressing of the poll back after BMW requests. Flow control and the wait time stay as the reader set
+     * them: no value of the poll needs flow control, and with adaptive timing the longer wait time should hardly slow
+     * answered requests (to be checked in a car log).
+     */
     private fun pollingAddressing(): List<String> =
-        listOf("ATFCSM0", "ATCEA") +
+        listOf("ATCEA") +
             (if (physicalEngine) AdapterInit.PHYSICAL_ENGINE_COMMANDS else AdapterInit.FUNCTIONAL_COMMANDS) +
-            listOf("ATH0", "ATST32")
+            "ATH0"
 
     private fun everyNthCycle(command: ObdCommand, schedule: Map<ObdCommand, Int>): Int =
         (schedule[command] ?: command.everyNthCycle).coerceAtLeast(1)
@@ -197,5 +213,8 @@ class VehicleRepositoryImpl(
     private companion object {
         /** RPM 0 for this long and the BMW ECUs are left alone. */
         const val ENGINE_OFF_AFTER_MS = 300_000L
+
+        /** A value asked this rarely or less delays its cycle noticeably. */
+        const val SLOW_EVERY_NTH = 5
     }
 }

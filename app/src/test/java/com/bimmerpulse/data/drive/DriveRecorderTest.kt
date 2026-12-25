@@ -458,6 +458,104 @@ class DriveRecorderTest {
         assertTrue("shorter than a minute", drive.endedAtMs - drive.startedAtMs >= 60_000)
     }
 
+    // ---- the drive counter ----
+
+    private fun TestScope.driveNumberAfterValue(rig: Rig, adapter: String = "OBDLink", mock: Boolean = false): Int {
+        rig.value(adapter = adapter, mock = mock)
+        runCurrent()
+        return rig.recorder.driveNumber
+    }
+
+    @Test
+    fun the_drive_number_is_zero_before_the_first_drive() = runTest {
+        val rig = Rig(this)
+        runCurrent()
+        assertEquals(0, rig.recorder.driveNumber)
+
+        rig.end()
+
+        assertEquals(0, rig.recorder.driveNumber)
+    }
+
+    @Test
+    fun the_first_value_starts_drive_one_and_further_values_keep_it() = runTest {
+        val rig = Rig(this)
+        assertEquals(1, driveNumberAfterValue(rig))
+
+        rig.drive(70)
+        delay(299_000)
+
+        assertEquals(1, driveNumberAfterValue(rig))
+    }
+
+    @Test
+    fun the_first_value_after_the_end_of_a_drive_counts_up() = runTest {
+        val rig = Rig(this)
+        rig.drive(70)
+        rig.end()
+        rig.end()
+        delay(1_000)
+
+        assertEquals(2, driveNumberAfterValue(rig))
+        rig.drive(10) // shorter than a minute, but a drive all the same
+        rig.end()
+        delay(1_000)
+        assertEquals(3, driveNumberAfterValue(rig))
+    }
+
+    @Test
+    fun a_value_after_five_idle_minutes_counts_up() = runTest {
+        val rig = Rig(this)
+        rig.drive(70)
+        delay(300_001)
+
+        assertEquals(2, driveNumberAfterValue(rig))
+        assertEquals(2, driveNumberAfterValue(rig))
+    }
+
+    @Test
+    fun disabling_and_enabling_counts_up_with_the_next_value() = runTest {
+        val rig = Rig(this)
+        rig.drive(70)
+        rig.recorder.setEnabled(false)
+        runCurrent()
+        delay(1_000)
+        assertEquals("a value while disabled starts no drive", 1, driveNumberAfterValue(rig))
+
+        rig.recorder.setEnabled(true)
+        delay(1_000)
+
+        assertEquals(2, driveNumberAfterValue(rig))
+    }
+
+    @Test
+    fun another_adapter_or_mock_and_real_count_up() = runTest {
+        val rig = Rig(this)
+        assertEquals(1, driveNumberAfterValue(rig, adapter = "OBDLink"))
+        delay(1_000)
+        assertEquals(2, driveNumberAfterValue(rig, adapter = "Vgate"))
+        delay(1_000)
+        assertEquals(3, driveNumberAfterValue(rig, adapter = "Vgate", mock = true))
+        delay(1_000)
+        assertEquals(3, driveNumberAfterValue(rig, adapter = "Vgate", mock = true))
+        delay(1_000)
+        assertEquals(4, driveNumberAfterValue(rig, adapter = "Vgate"))
+    }
+
+    @Test
+    fun changing_the_wall_clock_does_not_count_up() = runTest {
+        val rig = Rig(this)
+        rig.drive(10)
+        rig.clockOffsetMs += HOUR
+        delay(1_000)
+        assertEquals(1, driveNumberAfterValue(rig))
+
+        rig.clockOffsetMs -= 2 * HOUR
+        delay(1_000)
+
+        assertEquals(1, driveNumberAfterValue(rig))
+    }
+
     private companion object {
         const val HOUR = 3_600_000L
 

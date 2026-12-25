@@ -158,7 +158,10 @@ class BimmerPulseApplication : Application() {
         BmwDriveReader(
             dids = { scanProgressRepository.confirmedDids() },
             enabled = { recordDrives.value && !diagnosticsOpen.value },
-            onSample = { sample, adapter -> driveRecorder.onSample(sample, adapter.name, adapter.isMock) }
+            onSample = { sample, adapter -> driveRecorder.onSample(sample, adapter.name, adapter.isMock) },
+            dashboardShown = { dashboardVisible.value },
+            drive = { driveRecorder.driveNumber },
+            elapsedMs = SystemClock::elapsedRealtime
         )
     }
 
