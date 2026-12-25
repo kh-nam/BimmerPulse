@@ -1,5 +1,7 @@
 package com.bimmerpulse.ui.history
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +16,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -56,14 +57,21 @@ private val DarkBackground = Color(0xFF121212)
 private val CardBackground = Color(0xFF1E1E1E)
 private val BmwBlue = Color(0xFF0066B1)
 
-/** The recorded drives: pick some, then export or delete them. */
+/**
+ * The recorded drives. A tap opens the charts of a drive and its ⋮ menu exports or deletes it; "Select" switches to
+ * picking several drives to export or delete together.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DriveHistoryScreen(viewModel: DriveHistoryViewModel, onBack: () -> Unit) {
+fun DriveHistoryScreen(viewModel: DriveHistoryViewModel, onOpenDrive: (Long) -> Unit, onBack: () -> Unit) {
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
-    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var confirmDeleteSelected by rememberSaveable { mutableStateOf(false) }
+    var confirmDeleteId by rememberSaveable { mutableStateOf<Long?>(null) }
     val allSelected = state.drives.isNotEmpty() && state.selected.size == state.drives.size
+
+    // Back leaves select mode first.
+    BackHandler(enabled = state.selecting) { viewModel.stopSelecting() }
 
     LaunchedEffect(state.exportedFile) {
         val file = state.exportedFile ?: return@LaunchedEffect
@@ -75,15 +83,26 @@ fun DriveHistoryScreen(viewModel: DriveHistoryViewModel, onBack: () -> Unit) {
         topBar = {
             TopAppBar(
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = { if (state.selecting) viewModel.stopSelecting() else onBack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
                     }
                 },
-                title = { Text("Drive history", fontWeight = FontWeight.Bold, color = Color.White) },
+                title = {
+                    Text(
+                        if (state.selecting) "${state.selected.size} selected" else "Drive history",
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                },
                 actions = {
                     if (state.drives.isNotEmpty()) {
-                        TextButton(onClick = { if (allSelected) viewModel.clearSelection() else viewModel.selectAll() }) {
-                            Text(if (allSelected) "Clear" else "Select all", color = Color.White)
+                        if (state.selecting) {
+                            TextButton(onClick = { if (allSelected) viewModel.clearSelection() else viewModel.selectAll() }) {
+                                Text(if (allSelected) "Clear" else "Select all", color = Color.White)
+                            }
+                            TextButton(onClick = viewModel::stopSelecting) { Text("Done", color = Color.White) }
+                        } else {
+                            TextButton(onClick = viewModel::startSelecting) { Text("Select", color = Color.White) }
                         }
                     }
                 },
@@ -91,7 +110,7 @@ fun DriveHistoryScreen(viewModel: DriveHistoryViewModel, onBack: () -> Unit) {
             )
         },
         bottomBar = {
-            if (state.drives.isNotEmpty()) {
+            if (state.selecting && state.drives.isNotEmpty()) {
                 Column(modifier = Modifier.navigationBarsPadding().padding(16.dp)) {
                     state.error?.let { Text(it, color = Color(0xFFEF9A9A), fontSize = 13.sp) }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
@@ -114,7 +133,7 @@ fun DriveHistoryScreen(viewModel: DriveHistoryViewModel, onBack: () -> Unit) {
                             )
                         }
                         OutlinedButton(
-                            onClick = { confirmDelete = true },
+                            onClick = { confirmDeleteSelected = true },
                             enabled = state.selected.isNotEmpty() && !state.exporting,
                             colors = ButtonDefaults.outlinedButtonColors(
                                 contentColor = Color.White,
@@ -142,46 +161,78 @@ fun DriveHistoryScreen(viewModel: DriveHistoryViewModel, onBack: () -> Unit) {
                 modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                // Outside select mode the bottom bar is not there to show these.
+                if (!state.selecting && (state.exporting || state.error != null)) {
+                    item(key = "status") {
+                        Text(
+                            state.error ?: "Exporting…",
+                            color = if (state.error != null) Color(0xFFEF9A9A) else Color.Gray,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
                 items(state.drives, key = { it.id }) { drive ->
                     DriveRow(
                         drive,
                         distanceKm = state.distancesKm[drive.id],
+                        selecting = state.selecting,
                         selected = drive.id in state.selected,
-                        onToggle = { viewModel.toggle(drive.id) }
+                        busy = state.exporting,
+                        onToggle = { viewModel.toggle(drive.id) },
+                        onOpen = { onOpenDrive(drive.id) },
+                        onExport = { viewModel.exportDrive(drive.id) },
+                        onDelete = { confirmDeleteId = drive.id }
                     )
                 }
             }
         }
     }
 
-    if (confirmDelete) {
-        val count = state.selected.size
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text(if (count == 1) "Delete this drive?" else "Delete $count drives?") },
-            text = { Text("The recorded values cannot be restored.") },
-            confirmButton = {
-                TextButton(onClick = { confirmDelete = false; viewModel.deleteSelected() }) { Text("Delete") }
-            },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+    if (confirmDeleteSelected) {
+        ConfirmDeleteDialog(
+            count = state.selected.size,
+            onConfirm = { confirmDeleteSelected = false; viewModel.deleteSelected() },
+            onDismiss = { confirmDeleteSelected = false }
+        )
+    }
+    confirmDeleteId?.let { id ->
+        ConfirmDeleteDialog(
+            count = 1,
+            onConfirm = { confirmDeleteId = null; viewModel.deleteDrive(id) },
+            onDismiss = { confirmDeleteId = null }
         )
     }
 }
 
 @Composable
-private fun DriveRow(drive: DriveInfo, distanceKm: Double?, selected: Boolean, onToggle: () -> Unit) {
+private fun DriveRow(
+    drive: DriveInfo,
+    distanceKm: Double?,
+    selecting: Boolean,
+    selected: Boolean,
+    busy: Boolean,
+    onToggle: () -> Unit,
+    onOpen: () -> Unit,
+    onExport: () -> Unit,
+    onDelete: () -> Unit
+) {
     Card(
         colors = CardDefaults.cardColors(containerColor = CardBackground),
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth().toggleable(value = selected, role = Role.Checkbox) { onToggle() }
+        modifier = Modifier.fillMaxWidth().let {
+            if (selecting) it.toggleable(value = selected, role = Role.Checkbox) { onToggle() }
+            else it.clickable(onClick = onOpen)
+        }
     ) {
         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(
-                checked = selected,
-                onCheckedChange = null, // the whole row toggles
-                colors = CheckboxDefaults.colors(checkedColor = BmwBlue)
-            )
-            Column(modifier = Modifier.padding(start = 12.dp)) {
+            if (selecting) {
+                Checkbox(
+                    checked = selected,
+                    onCheckedChange = null, // the whole row toggles
+                    colors = CheckboxDefaults.colors(checkedColor = BmwBlue)
+                )
+            }
+            Column(modifier = Modifier.weight(1f).padding(start = if (selecting) 12.dp else 4.dp)) {
                 Text(startTime(drive.startedAtMs), fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
                 Text(
                     text = listOfNotNull(
@@ -194,13 +245,14 @@ private fun DriveRow(drive: DriveInfo, distanceKm: Double?, selected: Boolean, o
                     color = Color.Gray
                 )
             }
+            if (!selecting) DriveActionsMenu(enabled = !busy, onExport = onExport, onDelete = onDelete)
         }
     }
 }
 
 private val START_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd (EEE) HH:mm", Locale.US)
 
-private fun startTime(ms: Long): String = START_TIME.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+internal fun startTime(ms: Long): String = START_TIME.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
 
 private fun duration(ms: Long): String {
     val minutes = ms / 60_000

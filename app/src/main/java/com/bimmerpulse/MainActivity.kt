@@ -37,6 +37,7 @@ import com.bimmerpulse.ui.dashboard.DashboardEditorViewModel
 import com.bimmerpulse.ui.dashboard.DashboardScreen
 import com.bimmerpulse.ui.dashboard.PollWhileVisible
 import com.bimmerpulse.ui.dashboard.DashboardViewModel
+import com.bimmerpulse.ui.history.DriveDetailRoute
 import com.bimmerpulse.ui.history.DriveHistoryScreen
 import com.bimmerpulse.ui.history.DriveHistoryViewModel
 import com.bimmerpulse.ui.probe.ProbeScreen
@@ -45,7 +46,7 @@ import com.bimmerpulse.ui.probe.shareArchiveDir
 import com.bimmerpulse.ui.settings.CarPickerScreen
 import com.bimmerpulse.ui.settings.SettingsScreen
 
-private enum class Screen { DASHBOARD, DASHBOARD_EDITOR, SETTINGS, ADAPTER_PICKER, CAR_PICKER, PROBE, DRIVE_HISTORY }
+private enum class Screen { DASHBOARD, DASHBOARD_EDITOR, SETTINGS, ADAPTER_PICKER, CAR_PICKER, PROBE, DRIVE_HISTORY, DRIVE_DETAIL }
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -117,14 +118,14 @@ class MainActivity : ComponentActivity() {
                 }
             )
 
+            val driveExporter = remember { DriveExporter(app.driveStore, shareArchiveDir(app)) }
             val driveHistoryViewModel: DriveHistoryViewModel = viewModel(
                 factory = viewModelFactory {
-                    initializer {
-                        val exporter = DriveExporter(app.driveStore, shareArchiveDir(app))
-                        DriveHistoryViewModel(app.driveStore, exporter::export)
-                    }
+                    initializer { DriveHistoryViewModel(app.driveStore, driveExporter::export) }
                 }
             )
+            // The drive whose charts are open.
+            var openDriveId by rememberSaveable { mutableStateOf(0L) }
 
             // BLUETOOTH_CONNECT is needed at runtime to read bonded devices.
             val permissionLauncher = rememberLauncherForActivityResult(
@@ -278,7 +279,23 @@ class MainActivity : ComponentActivity() {
                 }
                 Screen.DRIVE_HISTORY -> {
                     BackHandler { screen = Screen.DASHBOARD }
-                    DriveHistoryScreen(viewModel = driveHistoryViewModel, onBack = { screen = Screen.DASHBOARD })
+                    DriveHistoryScreen(
+                        viewModel = driveHistoryViewModel,
+                        onOpenDrive = { id ->
+                            openDriveId = id
+                            screen = Screen.DRIVE_DETAIL
+                        },
+                        onBack = { screen = Screen.DASHBOARD }
+                    )
+                }
+                Screen.DRIVE_DETAIL -> {
+                    BackHandler { screen = Screen.DRIVE_HISTORY }
+                    DriveDetailRoute(
+                        store = app.driveStore,
+                        driveId = openDriveId,
+                        export = driveExporter::export,
+                        onBack = { screen = Screen.DRIVE_HISTORY }
+                    )
                 }
                 Screen.PROBE -> {
                     BackHandler { screen = Screen.SETTINGS }

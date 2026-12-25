@@ -19,6 +19,8 @@ data class DriveHistoryUiState(
     val drives: List<DriveInfo> = emptyList(),
     /** Ids of the selected drives; only ids that are in [drives]. */
     val selected: Set<Long> = emptySet(),
+    /** Select mode: the list shows checkboxes and bulk actions instead of opening a drive on a tap. */
+    val selecting: Boolean = false,
     /** Distance driven by drive id; a drive without one is missing. */
     val distancesKm: Map<Long, Double> = emptyMap(),
     val exporting: Boolean = false,
@@ -97,14 +99,40 @@ class DriveHistoryViewModel(
         _uiState.update { it.copy(selected = emptySet()) }
     }
 
+    /** Enters select mode with nothing selected. */
+    fun startSelecting() {
+        _uiState.update { it.copy(selecting = true, selected = emptySet()) }
+    }
+
+    /** Leaves select mode and clears the selection. */
+    fun stopSelecting() {
+        _uiState.update { it.copy(selecting = false, selected = emptySet()) }
+    }
+
+    /** Exports one drive (from its row menu); does nothing for an unknown id or while an export runs. */
+    fun exportDrive(id: Long) {
+        val drive = _uiState.value.drives.firstOrNull { it.id == id } ?: return
+        runExport(listOf(drive))
+    }
+
+    /** Deletes one drive (the screen has asked for confirmation); unknown ids are ignored. */
+    fun deleteDrive(id: Long) {
+        if (_uiState.value.drives.none { it.id == id }) return
+        delete(setOf(id))
+    }
+
     /** Deletes the selected drives (the screen has asked for confirmation before). */
     fun deleteSelected() {
         val selected = _uiState.value.selected
         if (selected.isEmpty()) return
+        delete(selected)
+    }
+
+    private fun delete(ids: Set<Long>) {
         _uiState.update { it.copy(error = null) }
         viewModelScope.launch {
             try {
-                store.delete(selected)
+                store.delete(ids)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -116,8 +144,11 @@ class DriveHistoryViewModel(
     /** Exports the selected drives; does nothing without a selection or while an export runs. */
     fun exportSelected() {
         val state = _uiState.value
-        val drives = state.drives.filter { it.id in state.selected }
-        if (state.exporting || drives.isEmpty()) return
+        runExport(state.drives.filter { it.id in state.selected })
+    }
+
+    private fun runExport(drives: List<DriveInfo>) {
+        if (_uiState.value.exporting || drives.isEmpty()) return
         _uiState.update { it.copy(exporting = true, error = null) }
         viewModelScope.launch {
             try {
