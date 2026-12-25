@@ -25,7 +25,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -203,8 +202,14 @@ fun SettingsScreen(
                 }
             }
 
-            OutlinedButton(onClick = onOpenDiagnostics, modifier = Modifier.fillMaxWidth()) {
-                Text("Diagnostics & Log (record / share)")
+            SettingsCard(onClick = onOpenDiagnostics) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Diagnostics & Log", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
+                        Text("BMW scan, manual commands, and recorded logs to share", fontSize = 12.sp, color = Color.Gray)
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Color.White)
+                }
             }
 
             SettingsCard {
