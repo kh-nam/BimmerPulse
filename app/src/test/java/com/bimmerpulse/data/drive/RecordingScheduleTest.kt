@@ -7,6 +7,7 @@ import com.bimmerpulse.data.repository.PolledSample
 import com.bimmerpulse.data.repository.VehicleRepositoryImpl
 import com.bimmerpulse.data.session.ObdSession
 import com.bimmerpulse.domain.model.ObdCommand
+import com.bimmerpulse.domain.model.ObdCommand.ACTUAL_TORQUE
 import com.bimmerpulse.domain.model.ObdCommand.AMBIENT_AIR_TEMP
 import com.bimmerpulse.domain.model.ObdCommand.BAROMETRIC_PRESSURE
 import com.bimmerpulse.domain.model.ObdCommand.BATTERY_VOLTAGE
@@ -83,6 +84,26 @@ class RecordingScheduleTest {
         assertShare(COOLANT_TEMP, 5)
         assertShare(BATTERY_VOLTAGE, 10)
         assertShare(FUEL_LEVEL, 20)
+    }
+
+    // ---- torque ----
+
+    @Test
+    fun the_actual_torque_belongs_to_the_recording_set_at_every_second_cycle() {
+        assertTrue(ACTUAL_TORQUE in RECORDING_SCHEDULE.commands)
+        assertEquals(2, nth(ACTUAL_TORQUE))
+    }
+
+    @Test
+    fun the_actual_torque_is_handed_on_for_recording_even_when_no_screen_wants_it() = runTest {
+        val rig = Recording(this, "NO DATA\r\r>")
+        rig.runCycles(12)
+
+        assertTrue(
+            "no torque among ${rig.samples.map { it.command }.distinct()}",
+            rig.samples.any { it.command == ACTUAL_TORQUE }
+        )
+        rig.assertVinNeverRead()
     }
 
     // ---- odometer ----

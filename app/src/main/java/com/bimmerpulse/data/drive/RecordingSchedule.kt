@@ -14,6 +14,7 @@ private val SLOW = listOf(
 
 /** What a recorded drive always contains, whatever gauges are shown. */
 val RECORDING_SCHEDULE: PollSchedule = PollSchedule(
-    commands = EVERY_CYCLE + ObdCommand.ENGINE_LOAD + SLOW,
-    everyNthCycle = EVERY_CYCLE.associateWith { 1 } + (ObdCommand.ENGINE_LOAD to 2) + SLOW.associateWith { 10 }
+    commands = EVERY_CYCLE + ObdCommand.ENGINE_LOAD + ObdCommand.ACTUAL_TORQUE + SLOW,
+    everyNthCycle = EVERY_CYCLE.associateWith { 1 } +
+        (ObdCommand.ENGINE_LOAD to 2) + (ObdCommand.ACTUAL_TORQUE to 2) + SLOW.associateWith { 10 }
 )
