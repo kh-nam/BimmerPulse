@@ -1,6 +1,7 @@
 package com.bimmerpulse.ui.history
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -289,11 +290,18 @@ private fun SelectionBar(selectedMs: Long?, durationMs: Long, startedAtMs: Long?
 @Composable
 private fun ZoomBar(startMs: Long, endMs: Long, onShowAll: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text("Zoomed: ${elapsed(startMs)} – ${elapsed(endMs)}", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.weight(1f))
-        TextButton(onClick = onShowAll) { Text("Show all") }
+        // Not a TextButton: its 40dp minimum height pushed the line away from the one above.
+        Text(
+            "Show all",
+            color = CursorColor,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.clickable(onClick = onShowAll).padding(horizontal = 8.dp, vertical = 6.dp)
+        )
     }
 }
 
