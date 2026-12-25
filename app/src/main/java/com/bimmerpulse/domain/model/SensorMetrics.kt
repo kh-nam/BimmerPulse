@@ -32,6 +32,13 @@ data class SensorMetrics(
     val absoluteLoadPercent: Double? = null,
     val runTimeSeconds: Double? = null,
     val odometerKm: Double? = null,
+    val fuelRateGramsPerSecond: Double? = null,
+    val engineFrictionTorquePercent: Double? = null,
+    val coolantTemp1C: Double? = null,
+    val coolantTemp2C: Double? = null,
+    val intakeTemp1C: Double? = null,
+    val intakeTemp2C: Double? = null,
+    val catalystDownstreamTempC: Double? = null,
     /** Latest value read from a BMW ECU, per value; absent until read. */
     val bmwValues: Map<BmwValue, Double> = emptyMap(),
     val updatedAtMs: Long = 0L
@@ -72,6 +79,13 @@ data class SensorMetrics(
         SensorType.ABSOLUTE_LOAD -> copy(absoluteLoadPercent = reading.value, updatedAtMs = nowMs)
         SensorType.RUN_TIME -> copy(runTimeSeconds = reading.value, updatedAtMs = nowMs)
         SensorType.ODOMETER -> copy(odometerKm = reading.value, updatedAtMs = nowMs)
+        SensorType.FUEL_RATE -> copy(fuelRateGramsPerSecond = reading.value, updatedAtMs = nowMs)
+        SensorType.ENGINE_FRICTION_TORQUE -> copy(engineFrictionTorquePercent = reading.value, updatedAtMs = nowMs)
+        SensorType.COOLANT_TEMP_1 -> copy(coolantTemp1C = reading.value, updatedAtMs = nowMs)
+        SensorType.COOLANT_TEMP_2 -> copy(coolantTemp2C = reading.value, updatedAtMs = nowMs)
+        SensorType.INTAKE_TEMP_1 -> copy(intakeTemp1C = reading.value, updatedAtMs = nowMs)
+        SensorType.INTAKE_TEMP_2 -> copy(intakeTemp2C = reading.value, updatedAtMs = nowMs)
+        SensorType.CATALYST_TEMP_DOWNSTREAM -> copy(catalystDownstreamTempC = reading.value, updatedAtMs = nowMs)
     }
 
     private companion object {

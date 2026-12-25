@@ -101,6 +101,11 @@ class MockBluetoothDataSourceImpl(
                 cleanCmd == "0143" -> "41 43 00 33\r\n>" // 20 % absolute load
                 cleanCmd == "011F" -> "41 1F 02 58\r\n>" // 600 s run time
                 cleanCmd == "01A6" -> odometerResponse()
+                cleanCmd == "019D" -> "41 9D 00 0B 00 0B\r\n>" // 0.22 g/s fuel rate (field log)
+                cleanCmd == "018E" -> "41 8E 81\r\n>"          // 4 % engine friction (field log)
+                cleanCmd == "013E" -> "41 3E 0F A0\r\n>"       // 360 °C catalyst, downstream
+                cleanCmd == "0167" -> "41 67 03 85 89\r\n>"    // 93 / 97 °C coolant sensors (field log)
+                cleanCmd == "0168" -> "41 68 03 55 5B 00 00 00 00\r\n>" // 45 / 51 °C intake sensors (field log)
                 // Mode 22 (UDS ReadDataByIdentifier): positive response = 62 + DID + data.
                 // The DID values are placeholders; real BMW DIDs are verified in Step 2+.
                 cleanCmd.length == 6 && cleanCmd.startsWith("22") ->
@@ -146,6 +151,20 @@ class MockBluetoothDataSourceImpl(
             "0106" -> one("06", 128 + (throttle * 6 - 3) * 128 / 100)
             "010F" -> one("0F", 35 + throttle * 15 + 40)
             "013C" -> two("3C", (400 + throttle * 400 + 40) * 10)
+            "013E" -> two("3E", (300 + throttle * 300 + 40) * 10)
+            "019D" -> {
+                val raw = ((0.2 + throttle * 3.0) * 50).roundToInt()
+                "41 9D %02X %02X %02X %02X\r\n>".format(raw shr 8, raw and 0xFF, raw shr 8, raw and 0xFF)
+            }
+            "018E" -> one("8E", 125 + 3 + throttle * 5)
+            "0167" -> {
+                val coolant = minOf(90.0, 45 + seconds * 0.5) + 40
+                "41 67 03 %02X %02X\r\n>".format(coolant.roundToInt(), (coolant + 3).roundToInt())
+            }
+            "0168" -> {
+                val intake = 40 + 25 + throttle * 15
+                "41 68 03 %02X %02X 00 00 00 00\r\n>".format(intake.roundToInt(), (intake + 5).roundToInt())
+            }
             "011F" -> two("1F", seconds)
             else -> null
         }

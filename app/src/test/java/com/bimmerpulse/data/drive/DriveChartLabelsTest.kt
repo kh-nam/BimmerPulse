@@ -43,12 +43,20 @@ class DriveChartLabelsTest {
         Case(GaugeId.TIRE_FR, "29:22DC99", listOf(0, 0, 0, 0, 0, 0x09, 0x60, 0), 2.4),
         Case(GaugeId.TIRE_RL, "29:22DC9A", listOf(0, 0, 0, 0, 0, 0x09, 0x60, 0), 2.4),
         Case(GaugeId.TIRE_RR, "29:22DC9B", listOf(0, 0, 0, 0, 0, 0x09, 0x60, 0), 2.4),
-        Case(GaugeId.ODOMETER, "01A6", listOf(0x00, 0x03, 0x94, 0x47), 23_456.7)
+        Case(GaugeId.ODOMETER, "01A6", listOf(0x00, 0x03, 0x94, 0x47), 23_456.7),
+        Case(GaugeId.FUEL_RATE, "019D", listOf(0x00, 0x36, 0x00, 0x36), 1.08),
+        Case(GaugeId.ENGINE_FRICTION, "018E", listOf(0x81), 4.0),
+        Case(GaugeId.CATALYST_DOWNSTREAM, "013E", listOf(0x12, 0xC0), 440.0)
     )
 
-    /** Their DID holds the pressure, which is the chart of that DID; the temperature has no chart of its own yet. */
-    private val noChartGauges =
-        setOf(GaugeId.TIRE_TEMP_FL, GaugeId.TIRE_TEMP_FR, GaugeId.TIRE_TEMP_RL, GaugeId.TIRE_TEMP_RR)
+    /**
+     * The tire temperatures share the DID of the pressure, which is the chart of that DID; the two-sensor PIDs
+     * 0167/0168 give two values per answer. None of them has a chart of its own yet.
+     */
+    private val noChartGauges = setOf(
+        GaugeId.TIRE_TEMP_FL, GaugeId.TIRE_TEMP_FR, GaugeId.TIRE_TEMP_RL, GaugeId.TIRE_TEMP_RR,
+        GaugeId.COOLANT_1, GaugeId.COOLANT_2, GaugeId.INTAKE_1, GaugeId.INTAKE_2
+    )
 
     private val allCases: DriveCharts by lazy {
         buildDriveCharts(cases.mapIndexed { i, c -> DriveSample(t0 + i * 100L, c.signal, c.data) })

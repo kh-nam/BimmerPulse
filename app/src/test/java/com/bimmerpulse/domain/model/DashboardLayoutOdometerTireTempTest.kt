@@ -12,6 +12,9 @@ class DashboardLayoutOdometerTireTempTest {
     private val tempGauges = listOf(GaugeId.TIRE_TEMP_FL, GaugeId.TIRE_TEMP_FR, GaugeId.TIRE_TEMP_RL, GaugeId.TIRE_TEMP_RR)
     private val newGauges = listOf(GaugeId.ODOMETER) + tempGauges
 
+    /** Gauges added after these (fuel rate, engine friction, 2 coolant, 2 intake, downstream catalyst). */
+    private val LATER_GAUGES = 7
+
     private fun layout(vararg ids: GaugeId) = DashboardLayout(ids.map { GaugeItem(it) })
 
     // ---- the gauges ----
@@ -38,7 +41,7 @@ class DashboardLayoutOdometerTireTempTest {
     @Test
     fun the_new_gauges_come_after_the_tire_pressure_gauges_in_this_order() {
         val entries = GaugeId.entries
-        assertEquals(newGauges, entries.takeLast(5))
+        assertEquals(newGauges, entries.dropLast(LATER_GAUGES).takeLast(5))
         assertEquals(entries.indexOf(GaugeId.TIRE_RR) + 1, entries.indexOf(GaugeId.ODOMETER))
     }
 
@@ -62,9 +65,9 @@ class DashboardLayoutOdometerTireTempTest {
     }
 
     @Test
-    fun the_new_gauges_are_the_very_end_of_the_add_gauge_list() {
-        assertEquals(newGauges, DashboardLayout.DEFAULT.hidden.takeLast(5))
-        assertEquals(newGauges, DashboardLayout(emptyList()).hidden.takeLast(5))
+    fun the_new_gauges_are_the_end_of_the_add_gauge_list_before_the_later_ones() {
+        assertEquals(newGauges, DashboardLayout.DEFAULT.hidden.dropLast(LATER_GAUGES).takeLast(5))
+        assertEquals(newGauges, DashboardLayout(emptyList()).hidden.dropLast(LATER_GAUGES).takeLast(5))
         assertTrue(newGauges.all { it in DashboardLayout.DEFAULT.hidden })
     }
 

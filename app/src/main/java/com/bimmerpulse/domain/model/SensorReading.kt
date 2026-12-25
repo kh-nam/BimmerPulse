@@ -23,7 +23,14 @@ enum class SensorType(val unit: String) {
     COMMANDED_LAMBDA("λ"),
     ABSOLUTE_LOAD("%"),
     RUN_TIME("s"),
-    ODOMETER("km")
+    ODOMETER("km"),
+    FUEL_RATE("g/s"),
+    ENGINE_FRICTION_TORQUE("%"),
+    COOLANT_TEMP_1("°C"),
+    COOLANT_TEMP_2("°C"),
+    INTAKE_TEMP_1("°C"),
+    INTAKE_TEMP_2("°C"),
+    CATALYST_TEMP_DOWNSTREAM("°C")
 }
 
 data class SensorReading(val type: SensorType, val value: Double) {
@@ -34,6 +41,9 @@ data class SensorReading(val type: SensorType, val value: Double) {
 sealed interface ObdParseResult {
     /** A decoded standard (Mode 01) sensor value. */
     data class Reading(val reading: SensorReading) : ObdParseResult
+
+    /** Several values of one multi-value PID (0167/0168: one per sensor that is present). */
+    data class Readings(val readings: List<SensorReading>) : ObdParseResult
 
     /** Positive Mode 22 (UDS) response: raw data bytes after the DID, to be decoded per DID. */
     data class UdsData(val did: String, val data: List<Int>) : ObdParseResult

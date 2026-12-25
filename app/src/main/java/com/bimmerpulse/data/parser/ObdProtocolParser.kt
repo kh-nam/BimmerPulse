@@ -21,14 +21,16 @@ object ObdProtocolParser {
      * 04 engine load, 0B intake manifold pressure, 33 barometric pressure, 23 fuel rail pressure,
      * 62 actual torque (%), 63 reference torque (Nm), 0F intake air temp, 46 ambient temp, 11 throttle,
      * 49 accelerator pedal D, 0E timing advance, 2F fuel level, 3C catalyst temp B1S1, 06/07 short/long term
-     * fuel trim B1, 44 commanded lambda, 43 absolute load, 1F run time, A6 odometer.
+     * fuel trim B1, 44 commanded lambda, 43 absolute load, 1F run time, A6 odometer, 9D engine fuel rate (g/s),
+     * 8E engine friction torque (%), 3E catalyst temp B1S2, and the two-sensor PIDs 67 (coolant) and 68 (intake
+     * air), which give [ObdParseResult.Readings].
      */
     fun parseStandard(command: String, rawResponse: String): ObdParseResult {
         val cmd = clean(command)
         if (!Regex("^01[0-9A-F]{2}$").matches(cmd)) return ObdParseResult.Malformed("Not a Mode 01 command: $command")
         val pid = cmd.substring(2)
 
-        val lines = responseLines(rawResponse)
+        val lines = joinMultiFrame(responseLines(rawResponse))
         classifyNonData(lines)?.let { return it }
 
         val data = payloadAfter(lines, "41$pid")
@@ -38,6 +40,18 @@ object ObdProtocolParser {
         fun reading(type: SensorType, minBytes: Int, calc: (List<Int>) -> Double): ObdParseResult =
             if (bytes.size < minBytes) ObdParseResult.Malformed("PID $pid needs $minBytes data bytes, got ${bytes.size}")
             else ObdParseResult.Reading(SensorReading(type, calc(bytes)))
+
+        /** Two-sensor PID: a presence byte (bit 0 = sensor 1, bit 1 = sensor 2), then one byte per sensor, - 40 °C. */
+        fun sensors(first: SensorType, second: SensorType): ObdParseResult {
+            if (bytes.isEmpty()) return ObdParseResult.Malformed("PID $pid needs a presence byte")
+            val readings = listOf(first, second).withIndex().filter { (i, _) -> bytes[0] shr i and 1 == 1 }.map { (i, type) ->
+                val value = bytes.getOrNull(1 + i)
+                    ?: return ObdParseResult.Malformed("PID $pid has no byte for sensor ${i + 1}")
+                SensorReading(type, value - 40.0)
+            }
+            return if (readings.isEmpty()) ObdParseResult.Malformed("PID $pid reports no sensor")
+            else ObdParseResult.Readings(readings)
+        }
 
         return when (pid) {
             "0C" -> reading(SensorType.RPM, 2) { (it[0] * 256 + it[1]) / 4.0 }
@@ -63,6 +77,12 @@ object ObdProtocolParser {
             "43" -> reading(SensorType.ABSOLUTE_LOAD, 2) { (it[0] * 256 + it[1]) * 100.0 / 255.0 }
             "1F" -> reading(SensorType.RUN_TIME, 2) { (it[0] * 256 + it[1]).toDouble() }
             "A6" -> reading(SensorType.ODOMETER, 4) { bytes -> bytes.take(4).fold(0L) { acc, b -> acc * 256 + b } / 10.0 }
+            // Engine fuel rate, 0.02 g/s per bit; bytes 2-3 (vehicle fuel rate) are not used.
+            "9D" -> reading(SensorType.FUEL_RATE, 2) { (it[0] * 256 + it[1]) / 50.0 }
+            "8E" -> reading(SensorType.ENGINE_FRICTION_TORQUE, 1) { it[0] - 125.0 }
+            "3E" -> reading(SensorType.CATALYST_TEMP_DOWNSTREAM, 2) { (it[0] * 256 + it[1]) / 10.0 - 40.0 }
+            "67" -> sensors(SensorType.COOLANT_TEMP_1, SensorType.COOLANT_TEMP_2)
+            "68" -> sensors(SensorType.INTAKE_TEMP_1, SensorType.INTAKE_TEMP_2)
             else -> ObdParseResult.Malformed("Unsupported PID: $pid")
         }
     }
@@ -72,7 +92,7 @@ object ObdProtocolParser {
      * or null if there are none.
      */
     fun dataBytes(command: String, rawResponse: String): List<Int>? =
-        payloadAfter(responseLines(rawResponse), "41${clean(command).drop(2)}")?.let(::hexToBytes)
+        payloadAfter(joinMultiFrame(responseLines(rawResponse)), "41${clean(command).drop(2)}")?.let(::hexToBytes)
 
     /**
      * Parses a Mode 22 (UDS ReadDataByIdentifier) response for [command] (e.g. "221003").
@@ -106,6 +126,23 @@ object ObdProtocolParser {
         raw.split('\r', '\n')
             .map { clean(it).replace(">", "") }
             .filter { it.isNotEmpty() && !it.startsWith("SEARCHING") }
+
+    /**
+     * The adapter prints an answer of more than 7 bytes as a length line and numbered lines ("009", "0: 41 68 ...",
+     * "1: ..."; headers off). Joins the numbered lines into one line and cuts the padding after the announced length,
+     * so the rest of the parser sees "41 68 ...". Answers without numbered lines are left as they are.
+     */
+    private fun joinMultiFrame(lines: List<String>): List<String> {
+        val numbered = lines.filter { NUMBERED_LINE.matches(it) }
+        if (numbered.isEmpty()) return lines
+        val length = lines.firstOrNull { LENGTH_LINE.matches(it) }?.toInt(16)
+        val joined = numbered.sortedBy { it[0].digitToInt(16) }.joinToString("") { it.substring(2) }
+            .let { if (length != null && length * 2 <= it.length) it.substring(0, length * 2) else it }
+        return lines.filterNot { NUMBERED_LINE.matches(it) || LENGTH_LINE.matches(it) } + joined
+    }
+
+    private val NUMBERED_LINE = Regex("^[0-9A-F]:[0-9A-F]*$")
+    private val LENGTH_LINE = Regex("^[0-9A-F]{3}$")
 
     /** Returns NoData/AdapterError if the response carries no payload, else null. */
     private fun classifyNonData(lines: List<String>): ObdParseResult? {

@@ -119,11 +119,16 @@ class VehicleRepositoryImpl(
                 if (every >= SLOW_EVERY_NTH) askedSlow = true
                 val raw = session.query(command.code, queryTimeoutMs) ?: continue
                 val result = ObdProtocolParser.parseStandard(command.code, raw)
-                if (result is ObdParseResult.Reading) {
+                val readings = when (result) {
+                    is ObdParseResult.Reading -> listOf(result.reading)
+                    is ObdParseResult.Readings -> result.readings // one answer, several sensors
+                    else -> emptyList()
+                }
+                if (readings.isNotEmpty()) {
                     val now = clock()
-                    metrics = metrics.with(result.reading, now)
+                    for (reading in readings) metrics = metrics.with(reading, now)
                     anySuccess = true
-                    if (command == ObdCommand.ENGINE_RPM && result.reading.value > 0) engineRanAt = now
+                    if (command == ObdCommand.ENGINE_RPM && readings.first().value > 0) engineRanAt = now
                     ObdProtocolParser.dataBytes(command.code, raw)
                         ?.let { onSample(PolledSample(command, it, now, device)) }
                     emit(VehicleMetricsEvent.Update(metrics))

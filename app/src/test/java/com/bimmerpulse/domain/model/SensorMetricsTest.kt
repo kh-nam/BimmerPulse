@@ -57,7 +57,15 @@ class SensorMetricsTest {
                 throttlePercent = 13.0, acceleratorPedalPercent = 14.0, timingAdvanceDeg = 15.0,
                 fuelLevelPercent = 16.0, catalystTempC = 17.0, shortTermFuelTrimPercent = 18.0,
                 longTermFuelTrimPercent = 19.0, commandedLambda = 20.0, absoluteLoadPercent = 21.0,
-                runTimeSeconds = 22.0, odometerKm = SensorType.ODOMETER.ordinal + 1.0, updatedAtMs = 5L
+                runTimeSeconds = 22.0, odometerKm = SensorType.ODOMETER.ordinal + 1.0,
+                fuelRateGramsPerSecond = SensorType.FUEL_RATE.ordinal + 1.0,
+                engineFrictionTorquePercent = SensorType.ENGINE_FRICTION_TORQUE.ordinal + 1.0,
+                coolantTemp1C = SensorType.COOLANT_TEMP_1.ordinal + 1.0,
+                coolantTemp2C = SensorType.COOLANT_TEMP_2.ordinal + 1.0,
+                intakeTemp1C = SensorType.INTAKE_TEMP_1.ordinal + 1.0,
+                intakeTemp2C = SensorType.INTAKE_TEMP_2.ordinal + 1.0,
+                catalystDownstreamTempC = SensorType.CATALYST_TEMP_DOWNSTREAM.ordinal + 1.0,
+                updatedAtMs = 5L
             ),
             all
         )
@@ -71,8 +79,8 @@ class SensorMetricsTest {
         )
         assertEquals(ObdCommand.entries.size, ObdCommand.CORE.size + ObdCommand.EXTENDED.size)
         assertTrue(ObdCommand.EXTENDED.none { it in ObdCommand.CORE })
-        // Every sensor type is fed by exactly one command.
-        assertEquals(SensorType.entries.size, ObdCommand.entries.size)
+        // Every sensor type is fed by one command; 0167 and 0168 each feed two (sensor 1 and 2).
+        assertEquals(SensorType.entries.size, ObdCommand.entries.size + 2)
     }
 
     @Test

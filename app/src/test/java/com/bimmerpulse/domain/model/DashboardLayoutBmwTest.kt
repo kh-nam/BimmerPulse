@@ -12,7 +12,9 @@ class DashboardLayoutBmwTest {
 
     /** The odometer and the four tire temperatures come after them; see DashboardLayoutOdometerTireTempTest. */
     private val newerGauges = listOf(
-        GaugeId.ODOMETER, GaugeId.TIRE_TEMP_FL, GaugeId.TIRE_TEMP_FR, GaugeId.TIRE_TEMP_RL, GaugeId.TIRE_TEMP_RR
+        GaugeId.ODOMETER, GaugeId.TIRE_TEMP_FL, GaugeId.TIRE_TEMP_FR, GaugeId.TIRE_TEMP_RL, GaugeId.TIRE_TEMP_RR,
+        GaugeId.FUEL_RATE, GaugeId.ENGINE_FRICTION, GaugeId.COOLANT_1, GaugeId.COOLANT_2, GaugeId.INTAKE_1,
+        GaugeId.INTAKE_2, GaugeId.CATALYST_DOWNSTREAM
     )
 
     private fun layout(vararg ids: GaugeId) = DashboardLayout(ids.map { GaugeItem(it) })

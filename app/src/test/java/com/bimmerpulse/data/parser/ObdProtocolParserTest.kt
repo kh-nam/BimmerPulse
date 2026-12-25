@@ -179,8 +179,8 @@ class ObdProtocolParserTest {
 
     @Test
     fun unsupported_pid_and_non_mode01_command_are_malformed() {
-        // 0167 (coolant temps with a sensor-presence byte) is deliberately not decoded.
-        assertTrue(ObdProtocolParser.parseStandard("0167", "41 67 01 7B 00\r>") is ObdParseResult.Malformed)
+        // 01FF is not a PID the parser knows (0167 now is: two sensors with a presence byte).
+        assertTrue(ObdProtocolParser.parseStandard("01FF", "41 FF 01 7B 00\r>") is ObdParseResult.Malformed)
         assertTrue(ObdProtocolParser.parseStandard("221003", "62 10 03 50\r>") is ObdParseResult.Malformed)
     }
 

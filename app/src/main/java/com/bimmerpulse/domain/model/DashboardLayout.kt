@@ -39,7 +39,15 @@ enum class GaugeId(
     TIRE_TEMP_FL(emptyList(), GaugeStyle.TILE, BmwValue.TIRE_TEMP_FRONT_LEFT),
     TIRE_TEMP_FR(emptyList(), GaugeStyle.TILE, BmwValue.TIRE_TEMP_FRONT_RIGHT),
     TIRE_TEMP_RL(emptyList(), GaugeStyle.TILE, BmwValue.TIRE_TEMP_REAR_LEFT),
-    TIRE_TEMP_RR(emptyList(), GaugeStyle.TILE, BmwValue.TIRE_TEMP_REAR_RIGHT)
+    TIRE_TEMP_RR(emptyList(), GaugeStyle.TILE, BmwValue.TIRE_TEMP_REAR_RIGHT),
+
+    FUEL_RATE(listOf(ObdCommand.FUEL_RATE), GaugeStyle.TILE),
+    ENGINE_FRICTION(listOf(ObdCommand.ENGINE_FRICTION_TORQUE), GaugeStyle.TILE),
+    COOLANT_1(listOf(ObdCommand.COOLANT_TEMP_SENSORS), GaugeStyle.TILE),
+    COOLANT_2(listOf(ObdCommand.COOLANT_TEMP_SENSORS), GaugeStyle.TILE),
+    INTAKE_1(listOf(ObdCommand.INTAKE_TEMP_SENSORS), GaugeStyle.TILE),
+    INTAKE_2(listOf(ObdCommand.INTAKE_TEMP_SENSORS), GaugeStyle.TILE),
+    CATALYST_DOWNSTREAM(listOf(ObdCommand.CATALYST_TEMP_DOWNSTREAM), GaugeStyle.TILE)
 }
 
 data class GaugeItem(val id: GaugeId, val style: GaugeStyle = id.defaultStyle)
