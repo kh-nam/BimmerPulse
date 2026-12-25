@@ -121,6 +121,15 @@ fun DriveDetailScreen(viewModel: DriveDetailViewModel, onBack: () -> Unit) {
     }
     LaunchedEffect(state.deleted) { if (state.deleted) onBack() }
 
+    // A rotation makes a new view model that builds the charts again: the touched time is kept here and put back
+    // once the charts are there.
+    var savedSelectionMs by rememberSaveable { mutableStateOf<Long?>(null) }
+    LaunchedEffect(state.selectedElapsedMs) { state.selectedElapsedMs?.let { savedSelectionMs = it } }
+    LaunchedEffect(state.charts != null) {
+        val saved = savedSelectionMs
+        if (state.charts != null && state.selectedElapsedMs == null && saved != null) viewModel.select(saved)
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
