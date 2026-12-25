@@ -19,6 +19,7 @@ import com.bimmerpulse.data.drive.BackgroundRecording
 import com.bimmerpulse.data.drive.DriveRecorder
 import com.bimmerpulse.data.drive.DriveSample
 import com.bimmerpulse.data.drive.DriveStore
+import com.bimmerpulse.data.drive.PhoneLocationSource
 import com.bimmerpulse.data.drive.RECORDING_SCHEDULE
 import com.bimmerpulse.data.drive.SqliteDriveStore
 import com.bimmerpulse.data.polling.PollSchedule
@@ -161,6 +162,10 @@ class BimmerPulseApplication : Application() {
         DriveRecorder(driveStore, mainScope, SystemClock::elapsedRealtime).also { it.setEnabled(false) } // until the setting has been read
     }
 
+    private val phoneLocation: PhoneLocationSource by lazy {
+        PhoneLocationSource(this) { driveRecorder.onLocation(it) }
+    }
+
     /** The BMW values a recorded drive also holds: those the scans have found. */
     private val bmwDriveReader: BmwDriveReader by lazy {
         BmwDriveReader(
@@ -256,6 +261,13 @@ class BimmerPulseApplication : Application() {
                 session.source.connectionState.drop(1).filter { it is ConnectionState.Disconnected }
                     .collect { driveRecorder.endDrive() }
             }
+        }
+
+        // The phone's positions are read while a drive can be recorded: during a trip, or with the dashboard shown.
+        mainScope.launch {
+            combine(recordingTrip, dashboardVisible, recordDrives) { trip, dashboard, record -> record && (trip || dashboard) }
+                .distinctUntilChanged()
+                .collect { wanted -> if (wanted) phoneLocation.start() else phoneLocation.stop() }
         }
 
         backgroundRecording.start()

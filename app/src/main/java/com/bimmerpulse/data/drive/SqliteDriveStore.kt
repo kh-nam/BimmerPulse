@@ -103,12 +103,48 @@ class SqliteDriveStore(context: Context) : DriveStore {
         result
     }
 
+    override suspend fun appendLocations(driveId: Long, locations: List<DriveLocation>): Boolean = io {
+        if (locations.isEmpty()) return@io true
+        val db = helper.writableDatabase
+        db.beginTransaction()
+        try {
+            val exists = db.rawQuery("SELECT 1 FROM drive WHERE id = ?", arrayOf("$driveId")).use { it.moveToFirst() }
+            if (!exists) return@io false
+            for (l in locations) {
+                db.insertOrThrow(
+                    "location", null,
+                    ContentValues().apply {
+                        put("drive_id", driveId)
+                        put("time", l.timeMs)
+                        put("lat", l.latitude)
+                        put("lon", l.longitude)
+                    }
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        true
+    }
+
+    override suspend fun locations(driveId: Long): List<DriveLocation> = io {
+        helper.readableDatabase.rawQuery(
+            "SELECT time, lat, lon FROM location WHERE drive_id = ? ORDER BY time, id", arrayOf("$driveId")
+        ).use { c ->
+            buildList {
+                while (c.moveToNext()) add(DriveLocation(c.getLong(0), c.getDouble(1), c.getDouble(2)))
+            }
+        }
+    }
+
     override suspend fun delete(driveIds: Collection<Long>) = io {
         val db = helper.writableDatabase
         db.beginTransaction()
         try {
             for (id in driveIds) {
                 db.delete("chunk", "drive_id = ?", arrayOf("$id"))
+                db.delete("location", "drive_id = ?", arrayOf("$id"))
                 db.delete("drive", "id = ?", arrayOf("$id"))
             }
             db.setTransactionSuccessful()
@@ -142,7 +178,7 @@ class SqliteDriveStore(context: Context) : DriveStore {
 
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { mutex.withLock { block() } }
 
-    private class Helper(context: Context) : SQLiteOpenHelper(context, "drives.db", null, 1) {
+    private class Helper(context: Context) : SQLiteOpenHelper(context, "drives.db", null, 2) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
                 "CREATE TABLE drive (id INTEGER PRIMARY KEY AUTOINCREMENT, started_at INTEGER NOT NULL, " +
@@ -153,9 +189,20 @@ class SqliteDriveStore(context: Context) : DriveStore {
                 "CREATE TABLE chunk (drive_id INTEGER NOT NULL, signal TEXT NOT NULL, block INTEGER NOT NULL, " +
                     "data BLOB NOT NULL, PRIMARY KEY (drive_id, signal, block)) WITHOUT ROWID"
             )
+            createLocationTable(db)
         }
 
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit // only version 1 so far
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion < 2) createLocationTable(db)
+        }
+
+        private fun createLocationTable(db: SQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE location (id INTEGER PRIMARY KEY AUTOINCREMENT, drive_id INTEGER NOT NULL, " +
+                    "time INTEGER NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL)"
+            )
+            db.execSQL("CREATE INDEX location_drive ON location (drive_id, time)")
+        }
     }
 
     private companion object {

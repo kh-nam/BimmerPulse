@@ -472,6 +472,13 @@
   - 기준 주행(12-25 22:22~23:36): `01A6` 62.3 km, 계기판 14.8 km/L·4.2 L(14.8 × 4.2 = 62.2 km로 일치). 이 주행에는 `019D`가 없어 보정에는 못 쓴다.
   - 그래서 주행 기록 스케줄(`RecordingSchedule.kt`)에 `019D`를 2사이클마다 추가(2026-12-26, 토크와 같은 방식). 다음 주행의 `019D` 적분(g) ÷ 계기판 사용 연료(L) = 보정 계수(g/L).
 
+### 3-27. 주행 기록 화면의 경로 지도 (2026-12-26, 코드 완료 / 실기기 확인 전)
+- 주행 중 폰의 GPS 위치(2초 간격)를 주행과 함께 저장한다. `DriveLocation`, `DriveStore.appendLocations`/`locations`, `DriveRecorder.onLocation`(샘플과 같은 시간축으로 변환, 주행이 저장 대상이 되기 전에는 메모리에 보관, 저장 실패는 샘플에 영향 없음). SQLite DB 버전 2(`location` 테이블, 삭제 시 함께 삭제). 위치 수집은 `PhoneLocationSource`(LocationManager)가 트립 중 또는 대시보드가 보이는 동안 `Record drives`가 켜져 있으면 돈다.
+- 상세 화면 맨 위에 osmdroid(OpenStreetMap) 지도: 경로 선, 그래프를 터치한 시각의 위치에 마커(`locationAt`: 그 시각 이전의 가장 가까운 위치, 30초 넘게 떨어지면 없음). 위치가 없는 주행에는 지도를 표시하지 않는다.
+- 매니페스트: `INTERNET`(타일), `FOREGROUND_SERVICE_LOCATION`, 서비스 타입 `connectedDevice|location`(위치 권한이 있을 때만 location 타입으로 시작). 앱 시작 시 `ACCESS_FINE_LOCATION`을 한 번 요청한다.
+- 테스트 32건을 별도 에이전트가 먼저 작성(스텁 상태에서 16건 실패), 전체 단위 테스트 통과. 지도 그리기·GPS 수집은 자동 테스트 없음.
+- **확인할 것**: 화면이 꺼진/백그라운드 상태(차 연결로 시작된 트립)에서 위치가 실제로 들어오는지(안 되면 `ACCESS_BACKGROUND_LOCATION` 필요), 지도 마커 위치, 오프라인일 때 모습. 위치 기록만 끄는 별도 설정은 아직 없다(`Record drives`를 따른다).
+
 ---
 
 ## 4. 현재 소스코드 구조

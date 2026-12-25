@@ -15,6 +15,10 @@ class InMemoryDriveStore : DriveStore {
     var failing = false
     var failDelete = false
 
+    /** Only the two location calls throw. */
+    var failLocations = false
+    private val storedLocations = mutableMapOf<Long, MutableList<DriveLocation>>()
+
     /** Virtual time each write takes. */
     var writeDelayMs = 0L
     var createCalls = 0
@@ -27,6 +31,13 @@ class InMemoryDriveStore : DriveStore {
     val all: List<DriveInfo> get() = list.value
 
     fun stored(driveId: Long): List<DriveSample> = stored[driveId].orEmpty().toList()
+
+    fun storedLocations(driveId: Long): List<DriveLocation> = storedLocations[driveId].orEmpty().toList()
+
+    /** Puts locations into a drive that is already in the store. */
+    fun seedLocations(driveId: Long, locations: List<DriveLocation>) {
+        storedLocations.getOrPut(driveId) { mutableListOf() }.addAll(locations)
+    }
 
     /** Puts a ready-made drive into the store. */
     fun seed(startedAtMs: Long, samples: List<DriveSample> = emptyList(), isMock: Boolean = false): DriveInfo {
@@ -65,9 +76,21 @@ class InMemoryDriveStore : DriveStore {
         return stored(driveId)
     }
 
+    override suspend fun appendLocations(driveId: Long, locations: List<DriveLocation>): Boolean = call {
+        check(!failLocations) { "location table is broken" }
+        if (info[driveId] == null) return@call false
+        storedLocations.getOrPut(driveId) { mutableListOf() }.addAll(locations)
+        true
+    }
+
+    override suspend fun locations(driveId: Long): List<DriveLocation> {
+        check(!failing && !failLocations) { "location table is broken" }
+        return storedLocations(driveId)
+    }
+
     override suspend fun delete(driveIds: Collection<Long>) {
         check(!failing && !failDelete) { "database is broken" }
-        driveIds.forEach { info.remove(it); stored.remove(it) }
+        driveIds.forEach { info.remove(it); stored.remove(it); storedLocations.remove(it) }
         publish()
     }
 

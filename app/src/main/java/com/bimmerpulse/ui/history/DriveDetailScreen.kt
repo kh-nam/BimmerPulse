@@ -194,6 +194,13 @@ fun DriveDetailScreen(viewModel: DriveDetailViewModel, onBack: () -> Unit) {
             charts != null && charts.charts.isNotEmpty() -> Column(
                 modifier = Modifier.fillMaxSize().padding(padding)
             ) {
+                // The route is on top; a drive without positions has no map.
+                if (state.locations.isNotEmpty()) {
+                    DriveRouteMap(
+                        state.locations, state.selectedLocation,
+                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
+                }
                 SelectionBar(state.selectedElapsedMs, charts.durationMs, state.drive?.startedAtMs, state.exporting)
                 if (state.zoomed) ZoomBar(state.visibleStartMs, state.visibleEndMs, viewModel::resetZoom)
                 state.error?.let { Text(it, color = Color(0xFFEF9A9A), fontSize = 13.sp, modifier = Modifier.padding(16.dp)) }

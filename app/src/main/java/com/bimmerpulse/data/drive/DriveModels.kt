@@ -5,6 +5,9 @@ import kotlinx.coroutines.flow.Flow
 /** One value read from the car: [signal] is the request (e.g. "010C"), [data] the raw bytes after its echo. */
 data class DriveSample(val timeMs: Long, val signal: String, val data: List<Int>)
 
+/** One phone position during a drive; [timeMs] is on the same (wall clock) time axis as [DriveSample.timeMs]. */
+data class DriveLocation(val timeMs: Long, val latitude: Double, val longitude: Double)
+
 data class DriveInfo(
     val id: Long,
     val startedAtMs: Long,
@@ -38,6 +41,15 @@ interface DriveStore {
 
     /** The samples of one [signal] of a drive, in time order. */
     suspend fun samples(driveId: Long, signal: String): List<DriveSample> = samples(driveId).filter { it.signal == signal }
+
+    /**
+     * Adds [locations] (in time order) to a drive. Returns false, and stores nothing, if the drive does not exist.
+     * Deleting a drive deletes its locations too.
+     */
+    suspend fun appendLocations(driveId: Long, locations: List<DriveLocation>): Boolean = false
+
+    /** The locations of a drive in time order; empty if there are none or the drive does not exist. */
+    suspend fun locations(driveId: Long): List<DriveLocation> = emptyList()
 
     suspend fun delete(driveIds: Collection<Long>)
 }

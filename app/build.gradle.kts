@@ -94,6 +94,9 @@ dependencies {
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("sh.calvin.reorderable:reorderable:2.4.3")
 
+    // The map of a drive's route (OpenStreetMap tiles, no API key).
+    implementation("org.osmdroid:osmdroid-android:6.1.20")
+
     // Android Auto, sideload flavor only (see productFlavors). 1.7.x builds with this toolchain (AGP 8.7, compileSdk 35).
     "sideloadImplementation"("androidx.car.app:app:1.7.0")
 

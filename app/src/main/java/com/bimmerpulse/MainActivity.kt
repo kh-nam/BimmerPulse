@@ -127,6 +127,20 @@ class MainActivity : ComponentActivity() {
             // The drive whose charts are open.
             var openDriveId by rememberSaveable { mutableStateOf(0L) }
 
+            // The phone's position is recorded with a drive (the map of its charts). Asked after the Bluetooth
+            // permission: two system dialogs cannot be open at once.
+            val locationLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { }
+            fun askForLocation() {
+                if (ContextCompat.checkSelfPermission(
+                        this@MainActivity, Manifest.permission.ACCESS_FINE_LOCATION
+                    ) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    locationLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                }
+            }
+
             // BLUETOOTH_CONNECT is needed at runtime to read bonded devices.
             val permissionLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestPermission()
@@ -135,6 +149,7 @@ class MainActivity : ComponentActivity() {
                     connectionViewModel.onPermissionGranted()
                     app.carRegistration.refresh() // the car's name comes from the paired devices
                 }
+                askForLocation()
             }
             LaunchedEffect(Unit) {
                 if (ContextCompat.checkSelfPermission(
@@ -142,6 +157,8 @@ class MainActivity : ComponentActivity() {
                     ) != PackageManager.PERMISSION_GRANTED
                 ) {
                     permissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                } else {
+                    askForLocation()
                 }
             }
 

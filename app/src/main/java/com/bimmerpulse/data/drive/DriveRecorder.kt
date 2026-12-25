@@ -50,6 +50,9 @@ class DriveRecorder(
 
         /** Read but not written yet, in time order. */
         val pending = mutableListOf<DriveSample>()
+
+        /** Phone positions read but not written yet, in time order. */
+        val pendingLocations = mutableListOf<DriveLocation>()
     }
 
     private var enabled = true
@@ -107,6 +110,16 @@ class DriveRecorder(
         }
     }
 
+    /**
+     * A phone position was read; [location]'s time is wall clock time. It is stored with the drive being recorded,
+     * on the same time axis as its samples. Ignored if no drive is running or recording is disabled.
+     */
+    fun onLocation(location: DriveLocation) {
+        if (!enabled) return
+        val drive = current ?: return
+        drive.pendingLocations.add(location.copy(timeMs = drive.timeAt(elapsedMs())))
+    }
+
     /** The drive is over (trip ended, adapter disconnected). Does nothing if none is running. */
     fun endDrive() {
         idleJob?.cancel()
@@ -132,11 +145,16 @@ class DriveRecorder(
     /** What cannot be written stays pending and is tried again with the next write. */
     private suspend fun write(drive: Drive) {
         val samples = drive.pending.toList()
-        if (samples.isEmpty()) return
+        if (samples.isEmpty()) {
+            val id = drive.id
+            if (id != null) writeLocations(drive, id)
+            return
+        }
         try {
             var id = drive.id
             if (id != null && store.append(id, samples)) {
                 drive.pending.subList(0, samples.size).clear()
+                writeLocations(drive, id)
                 return
             }
             if (id != null) { // deleted: what follows is a drive of its own
@@ -147,10 +165,23 @@ class DriveRecorder(
             id = create(drive)
             store.append(id, samples)
             drive.pending.subList(0, samples.size).clear()
+            writeLocations(drive, id)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             // Recording must never break what reads the car.
+        }
+    }
+
+    /** A failure here only leaves the positions pending; it never reaches the samples or the caller. */
+    private suspend fun writeLocations(drive: Drive, id: Long) {
+        val locations = drive.pendingLocations.toList()
+        if (locations.isEmpty()) return
+        try {
+            if (store.appendLocations(id, locations)) drive.pendingLocations.subList(0, locations.size).clear()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
         }
     }
 

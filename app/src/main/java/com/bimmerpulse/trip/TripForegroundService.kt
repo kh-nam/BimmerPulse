@@ -46,7 +46,7 @@ class TripForegroundService : Service() {
             // Always go to the foreground first: a service started with startForegroundService() must do so.
             ServiceCompat.startForeground(
                 this, NOTIFICATION_ID, buildNotification(trip.status.value),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+                foregroundTypes()
             )
             scope.launch {
                 trip.status.collect { status ->
@@ -61,6 +61,15 @@ class TripForegroundService : Service() {
             }
         }
         return START_NOT_STICKY // a trip can't resume by itself after the process died; the next car event starts one
+    }
+
+    /** The location type is only allowed (and only useful) with the location permission. */
+    private fun foregroundTypes(): Int {
+        var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+            types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        }
+        return types
     }
 
     override fun onDestroy() {

@@ -4,8 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bimmerpulse.data.drive.DriveCharts
 import com.bimmerpulse.data.drive.DriveInfo
+import com.bimmerpulse.data.drive.DriveLocation
 import com.bimmerpulse.data.drive.DriveStore
 import com.bimmerpulse.data.drive.buildDriveCharts
+import com.bimmerpulse.data.drive.locationAt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -34,8 +36,18 @@ data class DriveDetailUiState(
     val exportedFile: File? = null,
     /** The drive does not exist any more (deleted here or elsewhere): the screen should close. */
     val deleted: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    /** The recorded positions of the drive, in time order; empty if it has none. */
+    val locations: List<DriveLocation> = emptyList()
 ) {
+    /** The position at the touched time (see locationAt); null if nothing is touched or there is no position. */
+    val selectedLocation: DriveLocation?
+        get() {
+            val start = drive?.startedAtMs ?: return null
+            val selected = selectedElapsedMs ?: return null
+            return locationAt(locations, start + selected)
+        }
+
     /** Start of the time range the charts show; 0 when the whole drive is shown. */
     val visibleStartMs: Long get() = zoomStartMs ?: 0L
 
@@ -92,11 +104,20 @@ class DriveDetailViewModel(
     private suspend fun load(sampleCount: Int) {
         try {
             val charts = withContext(computeDispatcher) { buildDriveCharts(store.samples(driveId)) }
+            // Positions are optional: failing to read them must not hide the charts.
+            val locations = try {
+                store.locations(driveId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
             loadedCount = sampleCount
             _uiState.update {
                 it.copy(
                     loading = false,
                     charts = charts,
+                    locations = locations,
                     selectedElapsedMs = it.selectedElapsedMs?.coerceIn(0, charts.durationMs),
                     error = null
                 )
