@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.roundToLong
 
 data class DriveDetailUiState(
     /** The drive; null until the store has listed it. */
@@ -26,15 +27,31 @@ data class DriveDetailUiState(
     val charts: DriveCharts? = null,
     /** The touched time, 0..charts.durationMs; null = nothing touched. */
     val selectedElapsedMs: Long? = null,
+    /** The zoomed time range, in elapsed ms; both null = the whole drive is shown. */
+    val zoomStartMs: Long? = null,
+    val zoomEndMs: Long? = null,
     val exporting: Boolean = false,
     val exportedFile: File? = null,
     /** The drive does not exist any more (deleted here or elsewhere): the screen should close. */
     val deleted: Boolean = false,
     val error: String? = null
-)
+) {
+    /** Start of the time range the charts show; 0 when the whole drive is shown. */
+    val visibleStartMs: Long get() = zoomStartMs ?: 0L
+
+    /** End of the time range the charts show; the drive's duration when the whole drive is shown. */
+    val visibleEndMs: Long get() = zoomEndMs ?: (charts?.durationMs ?: 0L)
+
+    /** A part of the drive is shown, not all of it. */
+    val zoomed: Boolean get() = zoomStartMs != null
+}
+
+/** The shortest time range the charts can be zoomed in to (or the whole drive when it is shorter). */
+const val MIN_VISIBLE_MS = 10_000L
 
 /**
  * The charts of one drive.
+
  *
  * @param export writes the given drives to a shareable file.
  * @param computeDispatcher where samples are read and decoded; tests pass a test dispatcher.
@@ -102,6 +119,71 @@ class DriveDetailViewModel(
     fun clearSelection() {
         _uiState.update { it.copy(selectedElapsedMs = null) }
     }
+
+    /**
+     * Zooms in (factor above 1) or out (below 1) around [focusMs], which keeps its place in the shown range.
+     * Does nothing without charts or for a factor that is not a positive number.
+     */
+    fun zoom(factor: Double, focusMs: Long) {
+        if (!factor.isFinite() || factor <= 0.0) return
+        _uiState.update { state ->
+            val duration = state.charts?.durationMs ?: return@update state
+            if (duration <= MIN_VISIBLE_MS) return@update state
+            val start = state.visibleStartMs
+            val length = state.visibleEndMs - start
+            val newLength = (length / factor).roundToLong().coerceIn(MIN_VISIBLE_MS, duration)
+            val focus = focusMs.coerceIn(start, start + length)
+            val relative = (focus - start).toDouble() / length
+            val newStart = (focus - (relative * newLength).roundToLong()).coerceIn(0, duration - newLength)
+            state.withRange(newStart, newStart + newLength, duration)
+        }
+    }
+
+    /** Moves the shown range by [deltaMs] (positive = later), keeping its length; does nothing unless zoomed. */
+    fun pan(deltaMs: Long) {
+        _uiState.update { state ->
+            val duration = state.charts?.durationMs ?: return@update state
+            if (!state.zoomed) return@update state
+            val start = state.visibleStartMs
+            val length = state.visibleEndMs - start
+            val maxStart = duration - length
+            // Compared before adding, so that a huge delta cannot overflow.
+            val newStart = when {
+                deltaMs > maxStart - start -> maxStart
+                deltaMs < -start -> 0L
+                else -> start + deltaMs
+            }
+            state.withRange(newStart, newStart + length, duration)
+        }
+    }
+
+    /** Shows the whole drive again. */
+    fun resetZoom() {
+        _uiState.update { it.copy(zoomStartMs = null, zoomEndMs = null) }
+    }
+
+    /** Shows [startMs]..[endMs] (put back after a rotation); clamped into the drive. Does nothing without charts. */
+    fun showRange(startMs: Long, endMs: Long) {
+        _uiState.update { state ->
+            val duration = state.charts?.durationMs ?: return@update state
+            var low = minOf(startMs, endMs).coerceIn(0, duration)
+            var high = maxOf(startMs, endMs).coerceIn(0, duration)
+            val minLength = minOf(MIN_VISIBLE_MS, duration)
+            if (high - low < minLength) {
+                high = low + minLength
+                if (high > duration) {
+                    high = duration
+                    low = duration - minLength
+                }
+            }
+            state.withRange(low, high, duration)
+        }
+    }
+
+    /** The shown range; the whole drive is stored as no range, so that it follows a drive that grows. */
+    private fun DriveDetailUiState.withRange(start: Long, end: Long, duration: Long): DriveDetailUiState =
+        if (start <= 0 && end >= duration) copy(zoomStartMs = null, zoomEndMs = null)
+        else copy(zoomStartMs = start, zoomEndMs = end)
 
     /** Exports this drive as CSV; does nothing while an export runs. */
     fun exportDrive() {
