@@ -14,8 +14,8 @@ import kotlinx.coroutines.withContext
  * Reads the confirmed BMW DIDs (service 22, read-only) one at a time between the polling cycles of a recorded drive:
  * at most one every [intervalMs], and only every [DASHBOARD_INTERVAL_MS] while the gauges are on the screen. The
  * caller holds the session and passes the commands that put its own addressing back, which are sent after every read,
- * also on cancellation. Flow control and the adapter's wait time stay set while the poll runs; [onPollEnded] undoes
- * them.
+ * also on cancellation. Flow control and the adapter's wait time of a read are put back right after it, as they
+ * would slow the answers of the normal poll; [onPollEnded] only covers what is still set then.
  *
  * Which DID is read (see [Frequency] for how often each one is due):
  * 1. the oil temperature and tyre values, when due;
@@ -174,6 +174,15 @@ class BmwDriveReader(
             requests.forEach { failed(it, now) } // an ECU the whitelist has no flow control for
         } finally {
             withContext(NonCancellable) {
+                // The wait time and flow control of the read would slow the answers of the normal poll.
+                if (changed === session) {
+                    changed = null
+                    waitTimeSet = false
+                    flowModeSet = false
+                    for (command in listOf("ATFCSM0", "ATST32")) {
+                        if (!isOk(session.query(command, COMMAND_TIMEOUT_MS))) restored = false
+                    }
+                }
                 for (command in restore) {
                     if (!isOk(session.query(command, COMMAND_TIMEOUT_MS))) restored = false
                 }

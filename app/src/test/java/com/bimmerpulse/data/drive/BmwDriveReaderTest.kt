@@ -134,7 +134,7 @@ class BmwDriveReaderTest {
             delay(5_000)
             val later = car.polledWith.drop(before)
             assertTrue("only ${later.size} requests in 5 s", later.size >= 10)
-            assertTrue("${later.distinct()}", later.all { it.copy(flowControlMode = "0") == PHYSICAL })
+            assertTrue("${later.distinct()}", later.all { it == PHYSICAL })
             assertTrue("stopped: $events", events.none { it is VehicleMetricsEvent.Stopped })
             val metrics = events.drop(eventsBefore).filterIsInstance<VehicleMetricsEvent.Update>().last().metrics
             assertEquals(800.0, metrics.rpm)
@@ -156,6 +156,54 @@ class BmwDriveReaderTest {
 
     private fun Rig.answerAll() {
         dids.forEach { answer(it, 0x5A) }
+    }
+
+    /** At every normal request (Mode 01) the wait time is ATST32 and the flow control mode ATFCSM0 as last sent. */
+    private fun assertNormalRequestsSeeNormalSettings(sent: List<String>) {
+        var wait = "32"
+        var mode = "0"
+        sent.forEachIndexed { i, command ->
+            when {
+                command == "ATZ" -> { wait = "32"; mode = "0" }
+                command == "ATST64" -> wait = "64"
+                command == "ATST32" -> wait = "32"
+                command == "ATFCSM1" -> mode = "1"
+                command == "ATFCSM0" -> mode = "0"
+                command.startsWith("01") -> {
+                    assertEquals("wait time at #$i $command", "32", wait)
+                    assertEquals("flow control mode at #$i $command", "0", mode)
+                }
+            }
+        }
+    }
+
+    /**
+     * After every DID request, ATFCSM0 and ATST32 follow before the next Mode 01 request; after every ATST64 an ATST32
+     * follows and after every ATFCSM1 an ATFCSM0 (also if the read itself did not happen). Commands after the last
+     * request only count with [includeLast] (the poll must have ended and settled).
+     */
+    private fun assertPutBackAfterEveryRead(sent: List<String>, includeLast: Boolean) {
+        fun between(from: Int): List<String>? {
+            val next = (from + 1 until sent.size).firstOrNull { sent[it].startsWith("01") }
+            if (next == null && !includeLast) return null
+            return sent.subList(from + 1, next ?: sent.size)
+        }
+        sent.indices.forEach { i ->
+            val command = sent[i]
+            if (command.startsWith("22")) {
+                val after = between(i) ?: return@forEach
+                assertTrue("no ATFCSM0 after #$i $command: $after", "ATFCSM0" in after)
+                assertTrue("no ATST32 after #$i $command: $after", "ATST32" in after)
+            }
+            if (command == "ATST64") {
+                val after = between(i) ?: return@forEach
+                assertTrue("no ATST32 after #$i $command: $after", "ATST32" in after)
+            }
+            if (command == "ATFCSM1") {
+                val after = between(i) ?: return@forEach
+                assertTrue("no ATFCSM0 after #$i $command: $after", "ATFCSM0" in after)
+            }
+        }
     }
 
     private fun assertAllWithin(values: List<Long>, range: LongRange) {
@@ -260,7 +308,7 @@ class BmwDriveReaderTest {
     // ---- adapter commands ----
 
     @Test
-    fun flow_control_header_mode_and_wait_time_are_sent_once_after_the_adapter_setup() = runTest {
+    fun wait_time_and_flow_control_mode_are_put_back_after_every_read() = runTest {
         val rig = rig(oil, fluid, tire)
         rig.answer(oil, *IntArray(24) { it })
         rig.answer(fluid, *IntArray(24) { it })
@@ -270,10 +318,28 @@ class BmwDriveReaderTest {
         delay(5 * 60_000L)
 
         assertTrue("${rig.car.asked.size}", rig.car.asked.size >= 8)
-        assertEquals(1, rig.sentCount("ATFCSH6F1"))
-        assertEquals(1, rig.sentCount("ATFCSM1"))
-        assertEquals(listOf("ATST64"), rig.car.sent.filter { it.startsWith("ATST") })
-        assertEquals(0, rig.sentCount("ATFCSM0"))
+        assertTrue(rig.sentCount("ATFCSH6F1") >= 1)
+        assertTrue(rig.sentCount("ATFCSM1") >= 1)
+        assertTrue(rig.sentCount("ATST64") >= 1)
+        assertTrue("${rig.car.sent}", rig.sentCount("ATFCSM0") >= rig.car.asked.size - 1)
+        assertTrue("${rig.car.sent}", rig.sentCount("ATST32") >= rig.car.asked.size - 1)
+        assertPutBackAfterEveryRead(rig.car.sent, includeLast = false)
+        assertNormalRequestsSeeNormalSettings(rig.car.sent)
+    }
+
+    @Test
+    fun many_quick_reads_never_leave_a_long_wait_time_or_flow_control_mode_for_the_poll() = runTest {
+        val rig = rig(listOf(oil, tire) + others(100))
+        rig.answerAll()
+        rig.answer(oil, *IntArray(24) { it })
+        rig.start()
+
+        delay(60_000)
+
+        assertTrue("${rig.car.asked.size}", rig.car.asked.size >= 15)
+        assertPutBackAfterEveryRead(rig.car.sent, includeLast = false)
+        assertNormalRequestsSeeNormalSettings(rig.car.sent)
+        rig.assertPollingGoesOn()
     }
 
     @Test
@@ -311,10 +377,11 @@ class BmwDriveReaderTest {
         delay(90_000)
 
         assertTrue("${rig.car.sent}", rig.asked(oil) >= 1)
-        assertEquals(1, rig.sentCount("ATFCSH6F1"))
-        assertEquals(1, rig.sentCount("ATFCSD18300000"))
-        assertEquals(1, rig.sentCount("ATFCSM1"))
-        assertEquals(1, rig.sentCount("ATST64"))
+        assertTrue(rig.sentCount("ATFCSH6F1") >= 1)
+        assertTrue(rig.sentCount("ATFCSD18300000") >= 1)
+        assertTrue(rig.sentCount("ATFCSM1") >= 1)
+        assertTrue(rig.sentCount("ATST64") >= 1)
+        assertNormalRequestsSeeNormalSettings(rig.car.sent)
         val later = rig.samples.drop(samplesBefore)
         assertTrue("$later", later.isNotEmpty() && later.all { it.data == long.toList() })
     }
@@ -332,10 +399,10 @@ class BmwDriveReaderTest {
         delay(100_000)
 
         assertTrue("no new adapter setup: ${rig.events}", rig.sentCount("ATZ") >= 2)
-        assertEquals(2, rig.sentCount("ATFCSH6F1"))
-        assertEquals(2, rig.sentCount("ATFCSD18300000"))
-        assertEquals(2, rig.sentCount("ATFCSM1"))
-        assertEquals(2, rig.sentCount("ATST64"))
+        assertTrue(rig.sentCount("ATFCSH6F1") >= 2)
+        assertTrue(rig.sentCount("ATFCSD18300000") >= 2)
+        assertTrue(rig.sentCount("ATFCSM1") >= 2)
+        assertTrue(rig.sentCount("ATST64") >= 2)
         val later = rig.samples.drop(samplesBefore)
         assertTrue("$later", later.isNotEmpty() && later.all { it.data == long.toList() })
     }
@@ -365,9 +432,9 @@ class BmwDriveReaderTest {
         delay(30_000)
 
         assertTrue("${rig.car.asked}", rig.car.asked.size >= 10)
-        // The flow control mode stays set after the first read, everything else is put back.
-        assertEquals(setOf(PHYSICAL), rig.car.polledWith.map { it.copy(flowControlMode = "0") }.toSet())
-        assertEquals("1", rig.car.polledWith.last().flowControlMode)
+        // Everything incl. the flow control mode is put back right after each read.
+        assertEquals(setOf(PHYSICAL), rig.car.polledWith.toSet())
+        assertEquals("0", rig.car.polledWith.last().flowControlMode)
         assertTrue(rig.events.none { it is VehicleMetricsEvent.Stopped })
     }
 
@@ -386,14 +453,14 @@ class BmwDriveReaderTest {
         assertTrue("${rig.car.asked}", rig.car.asked.size - askedBefore >= 8)
         val later = rig.car.polledWith.drop(before)
         assertTrue("${later.size}", later.size >= 20)
-        assertEquals(setOf(BROADCAST), later.map { it.copy(flowControlMode = "0") }.toSet())
+        assertEquals(setOf(BROADCAST), later.toSet())
     }
 
     // ---- the adapter when the polling ends ----
 
     /**
-     * Reads a value, ends the polling with [end] and checks that flow control mode and wait time were put back once,
-     * by the time the session was free again.
+     * Reads a value, ends the polling with [end] and checks that flow control mode and wait time were already put
+     * back right after the read, and are not sent a second time when the poll ends.
      */
     private suspend fun TestScope.assertPutBackWhenThePollEnds(end: suspend Rig.(Job) -> Unit) {
         val rig = rig(oil)
@@ -407,13 +474,17 @@ class BmwDriveReaderTest {
         assertTrue("nothing was read", rig.samples.isNotEmpty())
         val modeOffBefore = rig.sentCount("ATFCSM0")
         val waitBackBefore = rig.sentCount("ATST32")
+        assertTrue("not put back after the read: ${rig.car.sent}", modeOffBefore >= 1 && waitBackBefore >= 1)
+        assertNormalRequestsSeeNormalSettings(rig.car.sent)
 
         rig.end(poll)
         delay(10_000)
 
         assertNull("the session is still held", rig.session.activeUser.value)
-        assertEquals("ATFCSM0 before the release", modeOffBefore + 1, sentAtRelease.count { it == "ATFCSM0" })
-        assertEquals("ATST32 before the release", waitBackBefore + 1, sentAtRelease.count { it == "ATST32" })
+        assertEquals("ATFCSM0 before the release", modeOffBefore, sentAtRelease.count { it == "ATFCSM0" })
+        assertEquals("ATST32 before the release", waitBackBefore, sentAtRelease.count { it == "ATST32" })
+        assertEquals("duplicate ATFCSM0 at the poll end", modeOffBefore, rig.sentCount("ATFCSM0"))
+        assertEquals("duplicate ATST32 at the poll end", waitBackBefore, rig.sentCount("ATST32"))
         assertEquals(1, rig.sentCount("ATFCSM0"))
         assertEquals(1, rig.sentCount("ATST32"))
     }
@@ -446,6 +517,8 @@ class BmwDriveReaderTest {
         assertNull(rig.session.activeUser.value)
         assertEquals(1, rig.sentCount("ATFCSM0"))
         assertEquals(1, rig.sentCount("ATST32"))
+        assertEquals(1, rig.sentCount("ATFCSM1"))
+        assertPutBackAfterEveryRead(rig.car.sent, includeLast = true)
     }
 
     @Test
@@ -460,6 +533,55 @@ class BmwDriveReaderTest {
 
         assertEquals(1, rig.sentCount("ATFCSM0"))
         assertEquals(1, rig.sentCount("ATST32"))
+        assertPutBackAfterEveryRead(rig.car.sent, includeLast = true)
+    }
+
+    // ---- a restore command that fails ----
+
+    private suspend fun TestScope.assertAdapterSetUpAgainWhenRestoreFails(command: String, reply: String?) {
+        val rig = rig(oil)
+        rig.answer(oil, *IntArray(24) { it })
+        val record = rig.car.onAsked!!
+        rig.car.onAsked = { record(it); rig.car.overrides[command] = reply } // only fails after the first read
+        rig.start()
+
+        delay(3 * 60_000L)
+
+        assertTrue("nothing read: ${rig.car.sent}", rig.asked(oil) >= 1)
+        assertTrue("$command was never sent", command in rig.car.sent)
+        assertTrue("no new adapter setup after $command failed: ${rig.car.sent}", rig.sentCount("ATZ") >= 2)
+    }
+
+    @Test
+    fun a_normal_run_sets_the_adapter_up_only_once() = runTest {
+        val rig = rig(oil)
+        rig.answer(oil, *IntArray(24) { it })
+        rig.start()
+
+        delay(3 * 60_000L)
+
+        assertTrue("${rig.car.asked}", rig.asked(oil) >= 2)
+        assertEquals(1, rig.sentCount("ATZ"))
+    }
+
+    @Test
+    fun a_refused_flow_control_mode_off_makes_the_adapter_be_set_up_again() = runTest {
+        assertAdapterSetUpAgainWhenRestoreFails("ATFCSM0", "?")
+    }
+
+    @Test
+    fun a_refused_normal_wait_time_makes_the_adapter_be_set_up_again() = runTest {
+        assertAdapterSetUpAgainWhenRestoreFails("ATST32", "?")
+    }
+
+    @Test
+    fun an_unanswered_flow_control_mode_off_makes_the_adapter_be_set_up_again() = runTest {
+        assertAdapterSetUpAgainWhenRestoreFails("ATFCSM0", null)
+    }
+
+    @Test
+    fun an_unanswered_normal_wait_time_makes_the_adapter_be_set_up_again() = runTest {
+        assertAdapterSetUpAgainWhenRestoreFails("ATST32", null)
     }
 
     @Test
@@ -482,6 +604,8 @@ class BmwDriveReaderTest {
         assertTrue("${rig.car.asked}", rig.car.asked.isEmpty())
         assertEquals(0, rig.sentCount("ATFCSM0"))
         assertEquals(0, rig.sentCount("ATST32"))
+        assertEquals(0, rig.sentCount("ATST64"))
+        assertEquals(0, rig.sentCount("ATFCSM1"))
     }
 
     private suspend fun TestScope.assertNothingPutBackWithoutARead(rig: Rig) {
@@ -495,6 +619,8 @@ class BmwDriveReaderTest {
         assertTrue("${rig.car.asked}", rig.car.asked.isEmpty())
         assertEquals(0, rig.sentCount("ATFCSM0"))
         assertEquals(0, rig.sentCount("ATST32"))
+        assertEquals(0, rig.sentCount("ATST64"))
+        assertEquals(0, rig.sentCount("ATFCSM1"))
     }
 
     @Test
@@ -970,6 +1096,8 @@ class BmwDriveReaderTest {
         assertAllWithin(rig.gaps(oil), 57_000L..66_000L)
         assertTrue("${rig.asked(tire)} requests for the other DID", rig.asked(tire) >= 4)
         assertEquals(setOf("29:22DC98"), rig.samples.map { it.signal }.toSet())
+        assertPutBackAfterEveryRead(rig.car.sent, includeLast = false)
+        assertNormalRequestsSeeNormalSettings(rig.car.sent)
         rig.assertPollingGoesOn()
     }
 
@@ -1104,6 +1232,8 @@ class BmwDriveReaderTest {
         val later = rig.samples.drop(before)
         assertTrue("nothing read after $command got no reply", later.isNotEmpty())
         assertTrue("$later", later.all { it.data == long.toList() })
+        assertPutBackAfterEveryRead(rig.car.sent, includeLast = false)
+        assertNormalRequestsSeeNormalSettings(rig.car.sent)
         rig.assertPollingGoesOn()
     }
 
@@ -1157,6 +1287,8 @@ class BmwDriveReaderTest {
         assertEquals("tried again after the refusal", 1, rig.sentCount(refused))
         assertTrue("${rig.car.asked}", rig.car.asked.isEmpty())
         assertTrue("${rig.samples.map { it.signal }}", rig.samples.isEmpty())
+        assertPutBackAfterEveryRead(rig.car.sent, includeLast = false)
+        assertNormalRequestsSeeNormalSettings(rig.car.sent)
         rig.assertPollingGoesOn()
 
         poll.cancel()
