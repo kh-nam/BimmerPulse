@@ -7,6 +7,18 @@ import com.bimmerpulse.domain.model.ObdParseResult
 import com.bimmerpulse.domain.model.SensorType
 import java.util.Locale
 
+private const val DEFAULT_MIN_HOLD_MS = 10_000L
+
+/**
+ * BMW values are read at a pace that depends on whether the dashboard is shown (see `BmwDriveReader`): a drive can
+ * mix 10 s and 60 s readings, so the median gap says nothing about the slowest. Their limit is that slowest pace
+ * (oil 60 s, tires 120 s) with 50 % margin for readings that come a little late.
+ */
+private fun minHoldMsOf(value: BmwValue): Long = when (value) {
+    BmwValue.OIL_TEMP -> 90_000L
+    else -> 180_000L
+}
+
 /** One value of a chart: [elapsedMs] since the first sample of the drive (any signal). */
 data class ChartPoint(val elapsedMs: Long, val value: Double)
 
@@ -19,7 +31,9 @@ data class DriveChart(
     /** The value holds until the next reading (slow or BMW values) instead of changing smoothly. */
     val stepped: Boolean,
     /** In time order. */
-    val points: List<ChartPoint>
+    val points: List<ChartPoint>,
+    /** [holdMs] is never below this: the slowest the value is read, with some margin. */
+    val minHoldMs: Long = DEFAULT_MIN_HOLD_MS
 ) {
     val min: Double get() = points.minOfOrNull { it.value } ?: Double.NaN
     val max: Double get() = points.maxOfOrNull { it.value } ?: Double.NaN
@@ -30,7 +44,7 @@ data class DriveChart(
     /** A reading older than this is not shown for a later time: it may have changed since. */
     val holdMs: Long by lazy {
         val gaps = points.zipWithNext { a, b -> b.elapsedMs - a.elapsedMs }.sorted()
-        maxOf(MIN_MAX_AGE_MS, if (gaps.isEmpty()) 0L else gaps[gaps.size / 2] * STALE_GAP_FACTOR)
+        maxOf(minHoldMs, if (gaps.isEmpty()) 0L else gaps[gaps.size / 2] * STALE_GAP_FACTOR)
     }
 
     /**
@@ -86,7 +100,6 @@ data class DriveChart(
     }
 
     private companion object {
-        const val MIN_MAX_AGE_MS = 10_000L
         const val STALE_GAP_FACTOR = 3L
     }
 }
@@ -108,7 +121,7 @@ fun buildDriveCharts(samples: List<DriveSample>): DriveCharts {
             decoder.decode(sample.data)?.let { ChartPoint(sample.timeMs - start, it) }
         }
         if (points.isEmpty()) null
-        else DriveChart(signal, decoder.title, decoder.unit, decoder.stepped, points) to decoder.order
+        else DriveChart(signal, decoder.title, decoder.unit, decoder.stepped, points, decoder.minHoldMs) to decoder.order
     }
     return DriveCharts(
         durationMs = samples.last().timeMs - start,
@@ -121,6 +134,7 @@ private class Decoder(
     val unit: String,
     val stepped: Boolean,
     val order: Int,
+    val minHoldMs: Long = DEFAULT_MIN_HOLD_MS,
     val decode: (List<Int>) -> Double?
 ) {
     fun decode(data: List<Int>): Double? = decode.invoke(data)?.takeIf { it.isFinite() }
@@ -148,6 +162,7 @@ private fun decoderFor(signal: String): Decoder? {
         unit = if (value == BmwValue.OIL_TEMP) "°C" else "bar",
         stepped = true,
         order = BMW_ORDER_BASE + value.ordinal,
+        minHoldMs = minHoldMsOf(value),
         decode = value::decode
     )
 }
