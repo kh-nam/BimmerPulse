@@ -3,6 +3,9 @@ package com.bimmerpulse.data.drive
 /** Longest time a position is still taken as the position at a later time. */
 const val MAX_LOCATION_GAP_MS = 30_000L
 
+/** A position more than this after the drive's last sample is not stored: the car is not being read any more. */
+const val MAX_LOCATION_AFTER_SAMPLE_MS = 10_000L
+
 /**
  * The position at [timeMs]: the latest of [locations] (in time order) at or before it, or null if there is none
  * or it is more than [maxGapMs] older than [timeMs].

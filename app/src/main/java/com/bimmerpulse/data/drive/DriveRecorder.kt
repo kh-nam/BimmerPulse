@@ -117,7 +117,10 @@ class DriveRecorder(
     fun onLocation(location: DriveLocation) {
         if (!enabled) return
         val drive = current ?: return
-        drive.pendingLocations.add(location.copy(timeMs = drive.timeAt(elapsedMs())))
+        val time = drive.timeAt(elapsedMs())
+        // The car is not being read any more (parked, adapter silent): the route would go past the charts.
+        if (time - drive.lastMs > MAX_LOCATION_AFTER_SAMPLE_MS) return
+        drive.pendingLocations.add(location.copy(timeMs = time))
     }
 
     /** The drive is over (trip ended, adapter disconnected). Does nothing if none is running. */
@@ -160,6 +163,7 @@ class DriveRecorder(
             if (id != null) { // deleted: what follows is a drive of its own
                 drive.id = null
                 drive.startedAtMs = samples.first().timeMs
+                drive.pendingLocations.removeAll { it.timeMs < drive.startedAtMs } // they belong to the deleted one
             }
             if (!drive.isLongEnough()) return
             id = create(drive)

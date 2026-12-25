@@ -81,6 +81,9 @@ class DriveDetailViewModel(
     /** The sample count the current charts were built for; a drive being recorded grows. */
     private var loadedCount: Int? = null
 
+    /** The location count the current locations were read for; positions can be added without samples. */
+    private var loadedLocationCount: Int? = null
+
     init {
         viewModelScope.launch {
             try {
@@ -90,7 +93,13 @@ class DriveDetailViewModel(
                         _uiState.update { it.copy(loading = false, deleted = true) }
                     } else {
                         _uiState.update { it.copy(drive = drive) }
-                        if (loadedCount != drive.sampleCount) load(drive.sampleCount)
+                        if (loadedCount != drive.sampleCount) {
+                            load(drive.sampleCount, drive.locationCount)
+                        } else if (loadedLocationCount != drive.locationCount) {
+                            val locations = readLocations()
+                            loadedLocationCount = drive.locationCount
+                            _uiState.update { it.copy(locations = locations) }
+                        }
                     }
                 }
             } catch (e: CancellationException) {
@@ -101,18 +110,21 @@ class DriveDetailViewModel(
         }
     }
 
-    private suspend fun load(sampleCount: Int) {
+    /** Positions are optional: failing to read them must not hide the charts. */
+    private suspend fun readLocations(): List<DriveLocation> = try {
+        store.locations(driveId)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    private suspend fun load(sampleCount: Int, locationCount: Int) {
         try {
             val charts = withContext(computeDispatcher) { buildDriveCharts(store.samples(driveId)) }
-            // Positions are optional: failing to read them must not hide the charts.
-            val locations = try {
-                store.locations(driveId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                emptyList()
-            }
+            val locations = readLocations()
             loadedCount = sampleCount
+            loadedLocationCount = locationCount
             _uiState.update {
                 it.copy(
                     loading = false,

@@ -44,10 +44,16 @@ class TripForegroundService : Service() {
         if (!inForeground) {
             inForeground = true
             // Always go to the foreground first: a service started with startForegroundService() must do so.
-            ServiceCompat.startForeground(
-                this, NOTIFICATION_ID, buildNotification(trip.status.value),
-                foregroundTypes()
-            )
+            val notification = buildNotification(trip.status.value)
+            try {
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, foregroundTypes())
+            } catch (_: SecurityException) {
+                // The location type is refused when the trip starts in the background (the car connected while
+                // the app was not shown): the trip goes on without positions.
+                ServiceCompat.startForeground(
+                    this, NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+                )
+            }
             scope.launch {
                 trip.status.collect { status ->
                     if (status is TripStatus.Inactive) {

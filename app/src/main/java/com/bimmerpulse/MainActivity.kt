@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
             // permission: two system dialogs cannot be open at once.
             val locationLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestPermission()
-            ) { }
+            ) { app.refreshLocationPermission() }
             fun askForLocation() {
                 if (ContextCompat.checkSelfPermission(
                         this@MainActivity, Manifest.permission.ACCESS_FINE_LOCATION
@@ -164,6 +164,7 @@ class MainActivity : ComponentActivity() {
 
             // Auto connect is tried whenever the app comes to the front (not after a mere rotation).
             LifecycleStartEffect(connectionViewModel) {
+                app.refreshLocationPermission() // it may have been changed in the system settings
                 connectionViewModel.onForeground()
                 onStopOrDispose { connectionViewModel.onBackground(isChangingConfigurations) }
             }

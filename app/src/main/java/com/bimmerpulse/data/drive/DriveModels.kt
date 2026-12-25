@@ -17,7 +17,9 @@ data class DriveInfo(
     val isMock: Boolean,
     val sampleCount: Int,
     /** Stored (compressed) size of the samples. */
-    val sizeBytes: Long
+    val sizeBytes: Long,
+    /** Stored phone positions; grows (and [DriveStore.drives] emits) with every [DriveStore.appendLocations]. */
+    val locationCount: Int = 0
 ) {
     val durationMs: Long get() = endedAtMs - startedAtMs
 }

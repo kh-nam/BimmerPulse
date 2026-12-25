@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -194,11 +195,12 @@ fun DriveDetailScreen(viewModel: DriveDetailViewModel, onBack: () -> Unit) {
             charts != null && charts.charts.isNotEmpty() -> Column(
                 modifier = Modifier.fillMaxSize().padding(padding)
             ) {
-                // The route is on top; a drive without positions has no map.
+                // The route stays on top while the charts scroll below it; a drive without positions has no map.
+                // Up to 220dp, and a share of the height on a short (landscape) screen so the charts keep room.
                 if (state.locations.isNotEmpty()) {
                     DriveRouteMap(
                         state.locations, state.selectedLocation,
-                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        Modifier.weight(0.6f).heightIn(max = 220.dp).padding(horizontal = 16.dp, vertical = 4.dp)
                     )
                 }
                 SelectionBar(state.selectedElapsedMs, charts.durationMs, state.drive?.startedAtMs, state.exporting)

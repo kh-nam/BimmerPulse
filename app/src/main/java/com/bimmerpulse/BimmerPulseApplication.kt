@@ -166,6 +166,13 @@ class BimmerPulseApplication : Application() {
         PhoneLocationSource(this) { driveRecorder.onLocation(it) }
     }
 
+    /** Whether the location permission is granted; [refreshLocationPermission] after it may have changed. */
+    private val locationPermission = MutableStateFlow(false)
+
+    fun refreshLocationPermission() {
+        locationPermission.value = phoneLocation.hasPermission()
+    }
+
     /** The BMW values a recorded drive also holds: those the scans have found. */
     private val bmwDriveReader: BmwDriveReader by lazy {
         BmwDriveReader(
@@ -244,6 +251,7 @@ class BimmerPulseApplication : Application() {
         mainScope.launch {
             tripSession.status.drop(1).collect { sessionLogger.log(LogType.NOTE, "trip: $it") }
         }
+        refreshLocationPermission()
         startDriveRecording()
         startBatteryLog()
     }
@@ -263,9 +271,16 @@ class BimmerPulseApplication : Application() {
             }
         }
 
-        // The phone's positions are read while a drive can be recorded: during a trip, or with the dashboard shown.
+        // The phone's positions are read while a drive can be recorded: an adapter is connected, during a trip or
+        // with the dashboard shown, and the permission is there (asked again when it is granted later).
+        val adapterConnected = combine(realSession.source.connectionState, mockSession.source.connectionState) { real, mock ->
+            real is ConnectionState.Connected || mock is ConnectionState.Connected
+        }
         mainScope.launch {
-            combine(recordingTrip, dashboardVisible, recordDrives) { trip, dashboard, record -> record && (trip || dashboard) }
+            combine(recordingTrip, dashboardVisible, recordDrives, adapterConnected, locationPermission) {
+                trip, dashboard, record, connected, permitted ->
+                record && connected && permitted && (trip || dashboard)
+            }
                 .distinctUntilChanged()
                 .collect { wanted -> if (wanted) phoneLocation.start() else phoneLocation.stop() }
         }

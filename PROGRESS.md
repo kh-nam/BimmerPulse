@@ -477,6 +477,9 @@
 - 상세 화면 맨 위에 osmdroid(OpenStreetMap) 지도: 경로 선, 그래프를 터치한 시각의 위치에 마커(`locationAt`: 그 시각 이전의 가장 가까운 위치, 30초 넘게 떨어지면 없음). 위치가 없는 주행에는 지도를 표시하지 않는다.
 - 매니페스트: `INTERNET`(타일), `FOREGROUND_SERVICE_LOCATION`, 서비스 타입 `connectedDevice|location`(위치 권한이 있을 때만 location 타입으로 시작). 앱 시작 시 `ACCESS_FINE_LOCATION`을 한 번 요청한다.
 - 테스트 32건을 별도 에이전트가 먼저 작성(스텁 상태에서 16건 실패), 전체 단위 테스트 통과. 지도 그리기·GPS 수집은 자동 테스트 없음.
+- **리뷰 후 수정**: 마지막 샘플보다 10초(`MAX_LOCATION_AFTER_SAMPLE_MS`) 넘게 늦은 위치는 저장하지 않는다. 기록 중 삭제 후 새 주행에는 그 시작보다 이른 위치를 넣지 않는다. `DriveInfo.locationCount`가 늘면 상세 화면이 위치를 다시 읽는다(선택·확대 유지). GPS는 어댑터 연결 + 권한이 있을 때만, 권한을 나중에 허용해도 시작. 백그라운드 시작에서 location 타입이 거부되면 connectedDevice만으로 다시 시작. 지도는 차트 목록 위에 고정(스크롤되지 않음, 최대 220dp, 가로 화면에서는 높이의 일부), 위치가 한 곳이면 점, 사용자가 지도를 움직이기 전까지는 경로가 화면 밖으로 나가면 다시 맞춤(최대 줌 17). 테스트 20건 추가(스텁 상태 11건 실패).
+- **지도 모양**: 경로는 하늘색 6dp 선 + 진한 파란 9dp 테두리(둥근 끝·꺾임). 선택 위치는 핀 대신 선 위의 원(남색 점 + 흰 테두리 + 반투명 후광).
+- **목 주행(debug 전용)**: `app/src/debug`의 `MockDriveReceiver`. `adb shell am broadcast -n com.bimmerpulse/.debug.MockDriveReceiver -a com.bimmerpulse.debug.ADD_MOCK_DRIVE` 로 서울 8분 순환 주행(3분부터 45초 위치 공백 포함)을 추가한다.
 - **확인할 것**: 화면이 꺼진/백그라운드 상태(차 연결로 시작된 트립)에서 위치가 실제로 들어오는지(안 되면 `ACCESS_BACKGROUND_LOCATION` 필요), 지도 마커 위치, 오프라인일 때 모습. 위치 기록만 끄는 별도 설정은 아직 없다(`Record drives`를 따른다).
 
 ---

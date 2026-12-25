@@ -36,7 +36,16 @@ class InMemoryDriveStore : DriveStore {
 
     /** Puts locations into a drive that is already in the store. */
     fun seedLocations(driveId: Long, locations: List<DriveLocation>) {
+        addLocations(driveId, locations)
+    }
+
+    /** Stores [locations] with the drive and counts them in its [DriveInfo.locationCount]. */
+    private fun addLocations(driveId: Long, locations: List<DriveLocation>) {
         storedLocations.getOrPut(driveId) { mutableListOf() }.addAll(locations)
+        val drive = info[driveId] ?: return
+        if (locations.isEmpty()) return
+        info[driveId] = drive.copy(locationCount = drive.locationCount + locations.size)
+        publish()
     }
 
     /** Puts a ready-made drive into the store. */
@@ -79,7 +88,7 @@ class InMemoryDriveStore : DriveStore {
     override suspend fun appendLocations(driveId: Long, locations: List<DriveLocation>): Boolean = call {
         check(!failLocations) { "location table is broken" }
         if (info[driveId] == null) return@call false
-        storedLocations.getOrPut(driveId) { mutableListOf() }.addAll(locations)
+        addLocations(driveId, locations)
         true
     }
 

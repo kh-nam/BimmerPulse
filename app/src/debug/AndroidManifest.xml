@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- Debug builds only: adds a made-up drive with a route (see MockDriveReceiver). -->
+        <receiver
+            android:name=".debug.MockDriveReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.bimmerpulse.debug.ADD_MOCK_DRIVE" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>

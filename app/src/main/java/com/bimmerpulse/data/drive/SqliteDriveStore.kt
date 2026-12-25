@@ -125,6 +125,7 @@ class SqliteDriveStore(context: Context) : DriveStore {
         } finally {
             db.endTransaction()
         }
+        publish(db) // an open drive screen reads the new positions
         true
     }
 
@@ -156,7 +157,9 @@ class SqliteDriveStore(context: Context) : DriveStore {
 
     private fun publish(db: SQLiteDatabase) {
         list.value = db.rawQuery(
-            "SELECT id, started_at, ended_at, adapter, mock, samples, bytes FROM drive ORDER BY started_at DESC", null
+            "SELECT id, started_at, ended_at, adapter, mock, samples, bytes, " +
+                "(SELECT COUNT(*) FROM location WHERE location.drive_id = drive.id) FROM drive ORDER BY started_at DESC",
+            null
         ).use { c ->
             buildList {
                 while (c.moveToNext()) {
@@ -168,7 +171,8 @@ class SqliteDriveStore(context: Context) : DriveStore {
                             adapterName = c.getString(3),
                             isMock = c.getInt(4) != 0,
                             sampleCount = c.getInt(5),
-                            sizeBytes = c.getLong(6)
+                            sizeBytes = c.getLong(6),
+                            locationCount = c.getInt(7)
                         )
                     )
                 }
