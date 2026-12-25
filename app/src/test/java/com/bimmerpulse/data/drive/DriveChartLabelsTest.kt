@@ -21,6 +21,7 @@ class DriveChartLabelsTest {
         Case(GaugeId.RPM, "010C", listOf(0x0A, 0xA1), 680.25),
         Case(GaugeId.SPEED, "010D", listOf(0x3C), 60.0),
         Case(GaugeId.COOLANT, "0105", listOf(0x5C), 52.0),
+        Case(GaugeId.MANIFOLD, "010B", listOf(0x5D), 93.0),
         Case(GaugeId.LOAD, "0104", listOf(0x80), 128 * 100.0 / 255.0),
         Case(GaugeId.FUEL_RAIL, "0123", listOf(0x06, 0x5D), 162.9), // 16290 kPa
         Case(GaugeId.BATTERY, "0142", listOf(0x39, 0x38), 14.648),
@@ -68,8 +69,8 @@ class DriveChartLabelsTest {
     // ---- 1. titles, units and the marker follow the dashboard ----
 
     @Test
-    fun every_gauge_is_either_mapped_to_a_signal_or_boost_or_manifold() {
-        val covered = cases.map { it.gauge }.toSet() + GaugeId.BOOST + GaugeId.MANIFOLD
+    fun every_gauge_is_either_mapped_to_a_signal_or_boost() {
+        val covered = cases.map { it.gauge }.toSet() + GaugeId.BOOST
 
         assertEquals(
             "a new gauge needs a decision here: ${GaugeId.values().toSet() - covered}",
@@ -239,22 +240,30 @@ class DriveChartLabelsTest {
         assertTrue(charts.charts.none { it.signal == "boost" })
     }
 
-    // ---- 4. no chart for manifold or barometric pressure ----
+    // ---- 4. intake pressure has its own chart, barometric pressure only feeds boost ----
 
     @Test
-    fun manifold_and_barometric_pressure_have_no_chart_of_their_own() {
+    fun barometric_pressure_has_no_chart_of_its_own() {
         val charts = buildDriveCharts(listOf(baro(0, 100), manifold(1000, 93), rpm(2000)))
 
-        assertTrue(charts.charts.none { it.signal == "010B" })
         assertTrue(charts.charts.none { it.signal == "0133" })
-        assertEquals(setOf("010C", "boost"), charts.charts.map { it.signal }.toSet())
+        assertEquals(setOf("010C", "010B", "boost"), charts.charts.map { it.signal }.toSet())
     }
 
     @Test
-    fun a_drive_with_only_manifold_and_barometric_samples_has_just_the_boost_chart() {
+    fun the_intake_pressure_chart_has_every_manifold_sample_even_before_the_first_barometric_reading() {
+        val charts = buildDriveCharts(listOf(manifold(0, 93), baro(500, 100), manifold(1000, 150)))
+
+        val intake = charts.chart("010B")
+        assertEquals(listOf(0L, 1000L), intake.points.map { it.elapsedMs })
+        assertEquals(listOf(93.0, 150.0), intake.points.map { it.value })
+    }
+
+    @Test
+    fun a_drive_with_only_manifold_and_barometric_samples_has_the_boost_and_intake_pressure_charts() {
         val charts = buildDriveCharts(listOf(baro(0, 100), manifold(1000, 93)))
 
-        assertEquals(listOf("boost"), charts.charts.map { it.signal })
+        assertEquals(setOf("boost", "010B"), charts.charts.map { it.signal }.toSet())
     }
 
     @Test
@@ -286,7 +295,7 @@ class DriveChartLabelsTest {
     // ---- 5. order ----
 
     @Test
-    fun the_boost_chart_comes_after_speed_and_before_throttle() {
+    fun the_boost_chart_comes_after_speed_and_before_intake_pressure_and_throttle() {
         val charts = buildDriveCharts(
             listOf(
                 DriveSample(t0, "0111", listOf(0x80)), manifold(10, 93), baro(0, 100),
@@ -296,7 +305,8 @@ class DriveChartLabelsTest {
 
         val signals = charts.charts.map { it.signal }
         assertTrue(signals.toString(), signals.indexOf("010D") < signals.indexOf("boost"))
-        assertTrue(signals.toString(), signals.indexOf("boost") < signals.indexOf("0111"))
+        assertTrue(signals.toString(), signals.indexOf("boost") < signals.indexOf("010B"))
+        assertTrue(signals.toString(), signals.indexOf("010B") < signals.indexOf("0111"))
         assertTrue(signals.toString(), "boost" in signals)
     }
 
@@ -314,7 +324,7 @@ class DriveChartLabelsTest {
         val charts = buildDriveCharts(samples)
 
         assertEquals(
-            listOf("010C", "010D", "boost", "0111", "0105", "0142", "0163", "01A6", "18:22DA25", "29:22DC98", "29:22DC99"),
+            listOf("010C", "010D", "boost", "010B", "0111", "0105", "0142", "0163", "01A6", "18:22DA25", "29:22DC98", "29:22DC99"),
             charts.charts.map { it.signal }
         )
     }

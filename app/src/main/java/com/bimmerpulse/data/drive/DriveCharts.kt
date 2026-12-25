@@ -129,7 +129,8 @@ fun buildDriveCharts(samples: List<DriveSample>): DriveCharts {
             signal, decoder.title, decoder.unit, decoder.stepped, points, decoder.minHoldMs, decoder.checkedOnCar
         ) to decoder.order
     }.toMutableList()
-    boostChart(samples, start)?.let { charts += it to BOOST_ORDER }
+    // First, so that on the same order value (intake pressure) the boost chart comes before it.
+    boostChart(samples, start)?.let { charts.add(0, it to BOOST_ORDER) }
     return DriveCharts(
         durationMs = samples.last().timeMs - start,
         charts = charts.sortedBy { it.second }.map { it.first }
@@ -188,6 +189,7 @@ private val LABELS: Map<ObdCommand, Label> = mapOf(
     ObdCommand.ENGINE_RPM to Label("Engine speed", "rpm"),
     ObdCommand.VEHICLE_SPEED to Label("Speed", "km/h"),
     ObdCommand.COOLANT_TEMP to Label("Coolant", "°C"),
+    ObdCommand.MANIFOLD_PRESSURE to Label("Intake pressure", "kPa"),
     ObdCommand.BATTERY_VOLTAGE to Label("Battery", "V"),
     ObdCommand.ENGINE_LOAD to Label("Load", "%"),
     ObdCommand.FUEL_RAIL_PRESSURE to Label("Fuel rail", "bar", divisor = KPA_PER_BAR),
@@ -206,7 +208,7 @@ private val LABELS: Map<ObdCommand, Label> = mapOf(
     ObdCommand.ABSOLUTE_LOAD to Label("Absolute load", "%", checkedOnCar = false),
     ObdCommand.RUN_TIME to Label("Run time", "min", checkedOnCar = false, divisor = 60.0),
     ObdCommand.ODOMETER to Label("Odometer", "km", checkedOnCar = false)
-    // No entry for the manifold and barometric pressure: they only feed the boost chart.
+    // No entry for the barometric pressure: it only feeds the boost chart.
 )
 
 private const val BMW_ORDER_BASE = 100_000
