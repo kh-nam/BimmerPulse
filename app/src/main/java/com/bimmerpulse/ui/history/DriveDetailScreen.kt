@@ -82,6 +82,9 @@ private val GridColor = Color(0xFF3A3A3A)
 
 private const val CHART_HEIGHT_DP = 110
 
+/** A tap this close to the cursor line takes the cursor away. */
+private const val CURSOR_TAP_DP = 24
+
 /**
  * The charts of one drive. Has its own ViewModel store, so the charts (which can be large) are dropped when the
  * screen closes instead of staying for every drive that was opened.
@@ -174,7 +177,8 @@ fun DriveDetailScreen(viewModel: DriveDetailViewModel, onBack: () -> Unit) {
                             chart = chart,
                             durationMs = charts.durationMs,
                             selectedMs = state.selectedElapsedMs,
-                            onSelect = viewModel::select
+                            onSelect = viewModel::select,
+                            onClear = viewModel::clearSelection
                         )
                     }
                 }
@@ -254,7 +258,8 @@ private fun ChartCard(
     chart: DriveChart,
     durationMs: Long,
     selectedMs: Long?,
-    onSelect: (Long) -> Unit
+    onSelect: (Long) -> Unit,
+    onClear: () -> Unit
 ) {
     val selectedValue = selectedMs?.let { chart.valueAt(it) }
     val stats = remember(chart) {
@@ -287,7 +292,7 @@ private fun ChartCard(
             // Two layers: the line only changes with the chart, the cursor with every touch.
             Box(modifier = Modifier.fillMaxWidth().height(CHART_HEIGHT_DP.dp).padding(vertical = 6.dp)) {
                 ChartLine(chart, durationMs)
-                ChartCursor(chart, durationMs, selectedMs, selectedValue, onSelect)
+                ChartCursor(chart, durationMs, selectedMs, selectedValue, onSelect, onClear)
             }
             Row(modifier = Modifier.fillMaxWidth()) {
                 Text("0:00", color = Color.Gray, fontSize = 10.sp, modifier = Modifier.weight(1f))
@@ -360,12 +365,15 @@ private fun ChartCursor(
     durationMs: Long,
     selectedMs: Long?,
     selectedValue: Double?,
-    onSelect: (Long) -> Unit
+    onSelect: (Long) -> Unit,
+    onClear: () -> Unit
 ) {
     // Read at the time of each touch: a drive that is still recorded grows while a finger is down, and a
     // pointerInput keyed on the duration would end the drag at every growth.
     val currentDurationMs by rememberUpdatedState(durationMs)
     val currentOnSelect by rememberUpdatedState(onSelect)
+    val currentOnClear by rememberUpdatedState(onClear)
+    val currentSelectedMs by rememberUpdatedState(selectedMs)
     fun timeAt(x: Float, width: Float): Long =
         if (width <= 0f) 0L else (x / width * currentDurationMs).toLong().coerceIn(0, currentDurationMs)
 
@@ -373,7 +381,13 @@ private fun ChartCursor(
         modifier = Modifier
             .fillMaxSize()
             .pointerInput(Unit) {
-                detectTapGestures { currentOnSelect(timeAt(it.x, size.width.toFloat())) }
+                detectTapGestures { tap ->
+                    val width = size.width.toFloat()
+                    val cursorX = currentSelectedMs?.let { chartX(it, currentDurationMs, width) }
+                    // A tap on the cursor line takes it away; a tap anywhere else moves it.
+                    if (cursorX != null && abs(tap.x - cursorX) <= CURSOR_TAP_DP.dp.toPx()) currentOnClear()
+                    else currentOnSelect(timeAt(tap.x, width))
+                }
             }
             .pointerInput(Unit) {
                 detectHorizontalDragGestures(
