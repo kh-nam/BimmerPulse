@@ -1,6 +1,8 @@
 package com.bimmerpulse.ui.history
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -47,11 +49,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -84,6 +88,14 @@ private const val CHART_HEIGHT_DP = 110
 
 /** A tap this close to the cursor line takes the cursor away. */
 private const val CURSOR_TAP_DP = 24
+
+/** Two fingers closer together than this (in px, along the time axis) do not make a pinch. */
+private const val MIN_PINCH_SPAN_PX = 24f
+
+/** The part of the drive the charts show. */
+private data class Window(val startMs: Long, val endMs: Long) {
+    val lengthMs: Long get() = (endMs - startMs).coerceAtLeast(1)
+}
 
 /**
  * The charts of one drive. Has its own ViewModel store, so the charts (which can be large) are dropped when the
@@ -133,6 +145,21 @@ fun DriveDetailScreen(viewModel: DriveDetailViewModel, onBack: () -> Unit) {
         if (state.charts != null && state.selectedElapsedMs == null && saved != null) viewModel.select(saved)
     }
 
+    // The same for the zoomed range: kept here across a rotation, put back once the charts are there.
+    var savedZoomStartMs by rememberSaveable { mutableStateOf<Long?>(null) }
+    var savedZoomEndMs by rememberSaveable { mutableStateOf<Long?>(null) }
+    LaunchedEffect(state.zoomStartMs, state.zoomEndMs) {
+        if (state.charts != null) {
+            savedZoomStartMs = state.zoomStartMs
+            savedZoomEndMs = state.zoomEndMs
+        }
+    }
+    LaunchedEffect(state.charts != null) {
+        val start = savedZoomStartMs
+        val end = savedZoomEndMs
+        if (state.charts != null && !state.zoomed && start != null && end != null) viewModel.showRange(start, end)
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -161,11 +188,13 @@ fun DriveDetailScreen(viewModel: DriveDetailViewModel, onBack: () -> Unit) {
         containerColor = DarkBackground
     ) { padding ->
         val charts = state.charts
+        val window = Window(state.visibleStartMs, state.visibleEndMs)
         when {
             charts != null && charts.charts.isNotEmpty() -> Column(
                 modifier = Modifier.fillMaxSize().padding(padding)
             ) {
                 SelectionBar(state.selectedElapsedMs, charts.durationMs, state.drive?.startedAtMs, state.exporting)
+                if (state.zoomed) ZoomBar(state.visibleStartMs, state.visibleEndMs, viewModel::resetZoom)
                 state.error?.let { Text(it, color = Color(0xFFEF9A9A), fontSize = 13.sp, modifier = Modifier.padding(16.dp)) }
                 LazyColumn(
                     modifier = Modifier.weight(1f).navigationBarsPadding(),
@@ -176,9 +205,12 @@ fun DriveDetailScreen(viewModel: DriveDetailViewModel, onBack: () -> Unit) {
                         ChartCard(
                             chart = chart,
                             durationMs = charts.durationMs,
+                            window = window,
                             selectedMs = state.selectedElapsedMs,
                             onSelect = viewModel::select,
-                            onClear = viewModel::clearSelection
+                            onClear = viewModel::clearSelection,
+                            onZoom = viewModel::zoom,
+                            onPan = viewModel::pan
                         )
                     }
                 }
@@ -238,7 +270,7 @@ fun ConfirmDeleteDialog(count: Int, onConfirm: () -> Unit, onDismiss: () -> Unit
 private fun SelectionBar(selectedMs: Long?, durationMs: Long, startedAtMs: Long?, exporting: Boolean) {
     val text = when {
         exporting -> "Exporting…"
-        selectedMs == null -> "Touch a chart to read the values · ${elapsed(durationMs)} in total"
+        selectedMs == null -> "Touch a chart to read the values, pinch to zoom · ${elapsed(durationMs)} in total"
         else -> {
             val clock = startedAtMs?.let { " · " + CLOCK.format(Instant.ofEpochMilli(it + selectedMs).atZone(ZoneId.systemDefault())) }
             "${elapsed(selectedMs)}${clock.orEmpty()}"
@@ -253,13 +285,28 @@ private fun SelectionBar(selectedMs: Long?, durationMs: Long, startedAtMs: Long?
     )
 }
 
+/** What part of the drive is shown while zoomed, and the way back to all of it. */
+@Composable
+private fun ZoomBar(startMs: Long, endMs: Long, onShowAll: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("Zoomed: ${elapsed(startMs)} – ${elapsed(endMs)}", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        TextButton(onClick = onShowAll) { Text("Show all") }
+    }
+}
+
 @Composable
 private fun ChartCard(
     chart: DriveChart,
     durationMs: Long,
+    window: Window,
     selectedMs: Long?,
     onSelect: (Long) -> Unit,
-    onClear: () -> Unit
+    onClear: () -> Unit,
+    onZoom: (Double, Long) -> Unit,
+    onPan: (Long) -> Unit
 ) {
     val selectedValue = selectedMs?.let { chart.valueAt(it) }
     val stats = remember(chart) {
@@ -291,20 +338,20 @@ private fun ChartCard(
             }
             // Two layers: the line only changes with the chart, the cursor with every touch.
             Box(modifier = Modifier.fillMaxWidth().height(CHART_HEIGHT_DP.dp).padding(vertical = 6.dp)) {
-                ChartLine(chart, durationMs)
+                ChartLine(chart, durationMs, window)
                 YAxisLabels(chart)
-                ChartCursor(chart, durationMs, selectedMs, selectedValue, onSelect, onClear)
+                ChartCursor(chart, window, selectedMs, selectedValue, onSelect, onClear, onZoom, onPan)
             }
             Row(modifier = Modifier.fillMaxWidth()) {
-                Text("0:00", color = Color.Gray, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                Text(elapsed(durationMs), color = Color.Gray, fontSize = 10.sp)
+                Text(elapsed(window.startMs), color = Color.Gray, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                Text(elapsed(window.endMs), color = Color.Gray, fontSize = 10.sp)
             }
         }
     }
 }
 
-private fun chartX(ms: Long, durationMs: Long, width: Float): Float =
-    if (durationMs <= 0) 0f else ms.toFloat() / durationMs * width
+private fun chartX(ms: Long, window: Window, width: Float): Float =
+    (ms - window.startMs).toFloat() / window.lengthMs * width
 
 private fun chartY(chart: DriveChart, value: Double, height: Float): Float {
     val flat = chart.max - chart.min < 1e-9
@@ -332,17 +379,20 @@ private fun YAxisLabels(chart: DriveChart) {
 
 /** The grid and the line of a chart. Drawn once per chart and size, not again when a touch moves the cursor. */
 @Composable
-private fun ChartLine(chart: DriveChart, durationMs: Long) {
-    val modifier = remember(chart, durationMs) {
-        Modifier.fillMaxSize().drawWithCache {
+private fun ChartLine(chart: DriveChart, durationMs: Long, window: Window) {
+    val modifier = remember(chart, durationMs, window) {
+        // Clipped: when zoomed, the line goes on beyond the edges.
+        Modifier.fillMaxSize().clipToBounds().drawWithCache {
             val width = size.width
             val height = size.height
             // One line per stretch with values: where nothing was read for long, the line is not drawn.
             val path = Path()
             val dots = mutableListOf<Offset>()
-            for (segment in chart.downsampledSegments((width / 2).toInt().coerceAtLeast(8))) {
+            // Zoomed in, the shown part keeps as many points as the whole drive had.
+            val maxPoints = (width / 2 * durationMs.toFloat() / window.lengthMs).toInt().coerceIn(8, 20_000)
+            for (segment in chart.downsampledSegments(maxPoints)) {
                 segment.forEachIndexed { i, p ->
-                    val px = chartX(p.elapsedMs, durationMs, width)
+                    val px = chartX(p.elapsedMs, window, width)
                     val py = chartY(chart, p.value, height)
                     when {
                         i == 0 -> path.moveTo(px, py)
@@ -357,9 +407,9 @@ private fun ChartLine(chart: DriveChart, durationMs: Long) {
                 if (chart.stepped) {
                     // A held value is shown for as long as the value at a touched time is.
                     val end = minOf(last.elapsedMs + chart.holdMs, durationMs)
-                    path.lineTo(chartX(end, durationMs, width), chartY(chart, last.value, height))
+                    path.lineTo(chartX(end, window, width), chartY(chart, last.value, height))
                 } else if (segment.size == 1) {
-                    dots += Offset(chartX(last.elapsedMs, durationMs, width), chartY(chart, last.value, height))
+                    dots += Offset(chartX(last.elapsedMs, window, width), chartY(chart, last.value, height))
                 }
             }
             val lineWidth = 2.dp.toPx()
@@ -379,28 +429,61 @@ private fun ChartLine(chart: DriveChart, durationMs: Long) {
 @Composable
 private fun ChartCursor(
     chart: DriveChart,
-    durationMs: Long,
+    window: Window,
     selectedMs: Long?,
     selectedValue: Double?,
     onSelect: (Long) -> Unit,
-    onClear: () -> Unit
+    onClear: () -> Unit,
+    onZoom: (Double, Long) -> Unit,
+    onPan: (Long) -> Unit
 ) {
     // Read at the time of each touch: a drive that is still recorded grows while a finger is down, and a
-    // pointerInput keyed on the duration would end the drag at every growth.
-    val currentDurationMs by rememberUpdatedState(durationMs)
+    // pointerInput keyed on these would end the gesture at every change.
+    val currentWindow by rememberUpdatedState(window)
     val currentOnSelect by rememberUpdatedState(onSelect)
     val currentOnClear by rememberUpdatedState(onClear)
+    val currentOnZoom by rememberUpdatedState(onZoom)
+    val currentOnPan by rememberUpdatedState(onPan)
     val currentSelectedMs by rememberUpdatedState(selectedMs)
-    fun timeAt(x: Float, width: Float): Long =
-        if (width <= 0f) 0L else (x / width * currentDurationMs).toLong().coerceIn(0, currentDurationMs)
+    fun timeAt(x: Float, width: Float): Long {
+        val w = currentWindow
+        return if (width <= 0f) w.startMs else (w.startMs + x / width * w.lengthMs).toLong().coerceIn(w.startMs, w.endMs)
+    }
 
     Canvas(
         modifier = Modifier
             .fillMaxSize()
+            // Two fingers zoom and move the shown time range. Seen first and consumed, so that the one-finger
+            // handling below (and the scrolling list) does not also act on them.
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val pressed = event.changes.filter { it.pressed }
+                        val width = size.width.toFloat()
+                        if (pressed.size >= 2 && width > 0f) {
+                            val a = pressed[0]
+                            val b = pressed[1]
+                            val previousSpan = abs(a.previousPosition.x - b.previousPosition.x)
+                            val span = abs(a.position.x - b.position.x)
+                            val previousCenter = (a.previousPosition.x + b.previousPosition.x) / 2
+                            val center = (a.position.x + b.position.x) / 2
+                            if (previousSpan > MIN_PINCH_SPAN_PX && span > 0f && span != previousSpan) {
+                                currentOnZoom((span / previousSpan).toDouble(), timeAt(previousCenter, width))
+                            }
+                            if (center != previousCenter) {
+                                currentOnPan(((previousCenter - center) / width * currentWindow.lengthMs).toLong())
+                            }
+                            event.changes.forEach { it.consume() }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
             .pointerInput(Unit) {
                 detectTapGestures { tap ->
                     val width = size.width.toFloat()
-                    val cursorX = currentSelectedMs?.let { chartX(it, currentDurationMs, width) }
+                    val cursorX = currentSelectedMs?.let { chartX(it, currentWindow, width) }
                     // A tap on the cursor line takes it away; a tap anywhere else moves it.
                     if (cursorX != null && abs(tap.x - cursorX) <= CURSOR_TAP_DP.dp.toPx()) currentOnClear()
                     else currentOnSelect(timeAt(tap.x, width))
@@ -415,8 +498,8 @@ private fun ChartCursor(
                 }
             }
     ) {
-        if (selectedMs != null) {
-            val cx = chartX(selectedMs, durationMs, size.width)
+        if (selectedMs != null && selectedMs in window.startMs..window.endMs) {
+            val cx = chartX(selectedMs, window, size.width)
             drawLine(CursorColor, Offset(cx, 0f), Offset(cx, size.height), strokeWidth = 1.5.dp.toPx())
             if (selectedValue != null) {
                 drawCircle(CursorColor, 4.dp.toPx(), Offset(cx, chartY(chart, selectedValue, size.height)))
