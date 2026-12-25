@@ -96,6 +96,7 @@ fun DashboardScreen(
     connectionViewModel: ConnectionViewModel,
     onEditLayout: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenDriveHistory: () -> Unit,
     onOpenAdapterPicker: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -117,7 +118,8 @@ fun DashboardScreen(
             }
         },
         onEditLayout = onEditLayout,
-        onOpenSettings = onOpenSettings
+        onOpenSettings = onOpenSettings,
+        onOpenDriveHistory = onOpenDriveHistory
     )
 }
 
@@ -131,7 +133,8 @@ fun DashboardContent(
     retryTarget: BluetoothDeviceModel? = null,
     onConnectionAction: (ConnectionAction) -> Unit = {},
     onEditLayout: () -> Unit = {},
-    onOpenSettings: () -> Unit = {}
+    onOpenSettings: () -> Unit = {},
+    onOpenDriveHistory: () -> Unit = {}
 ) {
     val metrics = state.metrics
     val stale = state.status != DashboardStatus.Live
@@ -152,7 +155,11 @@ fun DashboardContent(
                 },
                 actions = {
                     ConnectionChip(connection, state.status, retryTarget, onAction = onConnectionAction)
-                    OverflowMenu(onEditLayout = onEditLayout, onOpenSettings = onOpenSettings)
+                    OverflowMenu(
+                        onEditLayout = onEditLayout,
+                        onOpenDriveHistory = onOpenDriveHistory,
+                        onOpenSettings = onOpenSettings
+                    )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = DashboardColors.background)
             )
@@ -301,7 +308,7 @@ private fun ConnectionChip(
 }
 
 @Composable
-private fun OverflowMenu(onEditLayout: () -> Unit, onOpenSettings: () -> Unit) {
+private fun OverflowMenu(onEditLayout: () -> Unit, onOpenDriveHistory: () -> Unit, onOpenSettings: () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }) {
@@ -315,6 +322,10 @@ private fun OverflowMenu(onEditLayout: () -> Unit, onOpenSettings: () -> Unit) {
             DropdownMenuItem(
                 text = { Text("Edit layout", color = Color.White) },
                 onClick = { expanded = false; onEditLayout() }
+            )
+            DropdownMenuItem(
+                text = { Text("Drive history", color = Color.White) },
+                onClick = { expanded = false; onOpenDriveHistory() }
             )
             DropdownMenuItem(
                 text = { Text("Settings", color = Color.White) },

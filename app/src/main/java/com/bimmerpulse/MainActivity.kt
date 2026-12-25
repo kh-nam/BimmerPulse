@@ -189,6 +189,7 @@ class MainActivity : ComponentActivity() {
                         viewModel = dashboardViewModel,
                         connectionViewModel = connectionViewModel,
                         onEditLayout = { screen = Screen.DASHBOARD_EDITOR },
+                        onOpenDriveHistory = { screen = Screen.DRIVE_HISTORY },
                         onOpenSettings = {
                             // Leaving on purpose: free the adapter at once (no grace period) for diagnostics.
                             dashboardViewModel.stop(immediately = true)
@@ -217,7 +218,6 @@ class MainActivity : ComponentActivity() {
                             screen = Screen.ADAPTER_PICKER
                         },
                         onOpenDiagnostics = { screen = Screen.PROBE },
-                        onOpenDriveHistory = { screen = Screen.DRIVE_HISTORY },
                         carName = car?.name,
                         onOpenCarPicker = {
                             carMessage = null
@@ -273,8 +273,8 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 Screen.DRIVE_HISTORY -> {
-                    BackHandler { screen = Screen.SETTINGS }
-                    DriveHistoryScreen(viewModel = driveHistoryViewModel, onBack = { screen = Screen.SETTINGS })
+                    BackHandler { screen = Screen.DASHBOARD }
+                    DriveHistoryScreen(viewModel = driveHistoryViewModel, onBack = { screen = Screen.DASHBOARD })
                 }
                 Screen.PROBE -> {
                     BackHandler { screen = Screen.SETTINGS }
