@@ -31,7 +31,7 @@ class DriveChartsTest {
     private fun odometer(timeMs: Long, tenthsKm: Int) =
         DriveSample(timeMs, "01A6", listOf(24, 16, 8, 0).map { (tenthsKm shr it) and 0xFF })
 
-    private fun barometric(timeMs: Long, kpa: Int) = DriveSample(timeMs, "0133", listOf(kpa))
+    private fun runTime(timeMs: Long, seconds: Int) = DriveSample(timeMs, "011F", listOf(seconds / 256, seconds % 256))
 
     private fun tire(timeMs: Long, millibar: Int, signal: String = "29:22DC98") =
         DriveSample(timeMs, signal, listOf(0, 0, 0, 0, 0, millibar / 256, millibar % 256))
@@ -215,7 +215,7 @@ class DriveChartsTest {
         val charts = buildDriveCharts(
             listOf(
                 rpm(t0, 680), speed(t0 + 10, 60), coolant(t0 + 20, 90), oil(t0 + 30, 95), tire(t0 + 40, 2400),
-                barometric(t0 + 50, 101), referenceTorque(t0 + 60, 648), odometer(t0 + 70, 2000)
+                runTime(t0 + 50, 601), referenceTorque(t0 + 60, 648), odometer(t0 + 70, 2000)
             )
         )
 
@@ -224,7 +224,7 @@ class DriveChartsTest {
         assertFalse(charts.chart("0105").stepped)
         assertTrue(charts.chart("18:22DA25").stepped)
         assertTrue(charts.chart("29:22DC98").stepped)
-        assertTrue(charts.chart("0133").stepped)
+        assertTrue(charts.chart("011F").stepped)
         assertTrue(charts.chart("0163").stepped)
         assertTrue(charts.chart("01A6").stepped)
     }

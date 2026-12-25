@@ -262,6 +262,9 @@ private fun ChartCard(
                         color = Color.Gray,
                         fontSize = 11.sp
                     )
+                    if (!chart.checkedOnCar) {
+                        Text("Unchecked on car", color = Color(0xFFFFB74D), fontSize = 11.sp)
+                    }
                 }
                 if (selectedMs != null) {
                     Text(

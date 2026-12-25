@@ -4,7 +4,6 @@ import com.bimmerpulse.data.parser.ObdProtocolParser
 import com.bimmerpulse.domain.model.BmwValue
 import com.bimmerpulse.domain.model.ObdCommand
 import com.bimmerpulse.domain.model.ObdParseResult
-import com.bimmerpulse.domain.model.SensorType
 import java.util.Locale
 
 private const val DEFAULT_MIN_HOLD_MS = 10_000L
@@ -33,7 +32,9 @@ data class DriveChart(
     /** In time order. */
     val points: List<ChartPoint>,
     /** [holdMs] is never below this: the slowest the value is read, with some margin. */
-    val minHoldMs: Long = DEFAULT_MIN_HOLD_MS
+    val minHoldMs: Long = DEFAULT_MIN_HOLD_MS,
+    /** False if the value has not been checked against the instrument cluster or another source on a car yet. */
+    val checkedOnCar: Boolean = true
 ) {
     val min: Double get() = points.minOfOrNull { it.value } ?: Double.NaN
     val max: Double get() = points.maxOfOrNull { it.value } ?: Double.NaN
@@ -111,6 +112,9 @@ data class DriveCharts(
     val charts: List<DriveChart>
 )
 
+/** The signal of the boost chart, which is made from two PIDs and has no PID of its own. */
+const val BOOST_SIGNAL = "boost"
+
 /** The charts of a drive from its [samples] (in time order). */
 fun buildDriveCharts(samples: List<DriveSample>): DriveCharts {
     if (samples.isEmpty()) return DriveCharts(0, emptyList())
@@ -121,13 +125,43 @@ fun buildDriveCharts(samples: List<DriveSample>): DriveCharts {
             decoder.decode(sample.data)?.let { ChartPoint(sample.timeMs - start, it) }
         }
         if (points.isEmpty()) null
-        else DriveChart(signal, decoder.title, decoder.unit, decoder.stepped, points, decoder.minHoldMs) to decoder.order
-    }
+        else DriveChart(
+            signal, decoder.title, decoder.unit, decoder.stepped, points, decoder.minHoldMs, decoder.checkedOnCar
+        ) to decoder.order
+    }.toMutableList()
+    boostChart(samples, start)?.let { charts += it to BOOST_ORDER }
     return DriveCharts(
         durationMs = samples.last().timeMs - start,
         charts = charts.sortedBy { it.second }.map { it.first }
     )
 }
+
+/**
+ * Boost like the dashboard shows it: the manifold pressure minus the barometric pressure, which is only read once
+ * in a while, so each manifold reading uses the latest barometric one before it (none yet: no point).
+ */
+private fun boostChart(samples: List<DriveSample>, start: Long): DriveChart? {
+    val manifold = samples.filter { it.signal == ObdCommand.MANIFOLD_PRESSURE.code }
+    val barometric = samples.filter { it.signal == ObdCommand.BAROMETRIC_PRESSURE.code }
+    if (manifold.isEmpty() || barometric.isEmpty()) return null
+
+    val points = mutableListOf<ChartPoint>()
+    var latestBarometricKpa: Double? = null
+    var next = 0
+    for (sample in manifold) {
+        while (next < barometric.size && barometric[next].timeMs <= sample.timeMs) {
+            standardValue(barometric[next].signal, barometric[next].data)?.let { latestBarometricKpa = it }
+            next++
+        }
+        val baro = latestBarometricKpa ?: continue
+        val map = standardValue(sample.signal, sample.data) ?: continue
+        points += ChartPoint(sample.timeMs - start, (map - baro) / KPA_PER_BAR)
+    }
+    return if (points.isEmpty()) null else DriveChart(BOOST_SIGNAL, "Boost", "bar", stepped = false, points = points)
+}
+
+private const val KPA_PER_BAR = 100.0
+private val BOOST_ORDER = ObdCommand.DASHBOARD.indexOf(ObdCommand.MANIFOLD_PRESSURE)
 
 private class Decoder(
     val title: String,
@@ -135,46 +169,82 @@ private class Decoder(
     val stepped: Boolean,
     val order: Int,
     val minHoldMs: Long = DEFAULT_MIN_HOLD_MS,
+    val checkedOnCar: Boolean = true,
     val decode: (List<Int>) -> Double?
 ) {
     fun decode(data: List<Int>): Double? = decode.invoke(data)?.takeIf { it.isFinite() }
 }
+
+/** How a standard PID is shown: like its dashboard gauge, as `DriveChartLabelsTest` checks. */
+private class Label(
+    val title: String,
+    val unit: String,
+    val checkedOnCar: Boolean = true,
+    /** The parsed value is divided by this to get [unit]. */
+    val divisor: Double = 1.0
+)
+
+private val LABELS: Map<ObdCommand, Label> = mapOf(
+    ObdCommand.ENGINE_RPM to Label("Engine speed", "rpm"),
+    ObdCommand.VEHICLE_SPEED to Label("Speed", "km/h"),
+    ObdCommand.COOLANT_TEMP to Label("Coolant", "°C"),
+    ObdCommand.BATTERY_VOLTAGE to Label("Battery", "V"),
+    ObdCommand.ENGINE_LOAD to Label("Load", "%"),
+    ObdCommand.FUEL_RAIL_PRESSURE to Label("Fuel rail", "bar", divisor = KPA_PER_BAR),
+    ObdCommand.ACTUAL_TORQUE to Label("Torque", "%"),
+    ObdCommand.REFERENCE_TORQUE to Label("Reference torque", "Nm"),
+    ObdCommand.INTAKE_AIR_TEMP to Label("Intake air", "°C"),
+    ObdCommand.AMBIENT_AIR_TEMP to Label("Outside", "°C"),
+    ObdCommand.THROTTLE_POSITION to Label("Throttle", "%"),
+    ObdCommand.ACCELERATOR_PEDAL to Label("Pedal", "%", checkedOnCar = false),
+    ObdCommand.TIMING_ADVANCE to Label("Timing", "°", checkedOnCar = false),
+    ObdCommand.FUEL_LEVEL to Label("Fuel", "%", checkedOnCar = false),
+    ObdCommand.CATALYST_TEMP to Label("Catalyst", "°C", checkedOnCar = false),
+    ObdCommand.SHORT_TERM_FUEL_TRIM to Label("Fuel trim (short)", "%", checkedOnCar = false),
+    ObdCommand.LONG_TERM_FUEL_TRIM to Label("Fuel trim (long)", "%", checkedOnCar = false),
+    ObdCommand.COMMANDED_LAMBDA to Label("Lambda", "λ", checkedOnCar = false),
+    ObdCommand.ABSOLUTE_LOAD to Label("Absolute load", "%", checkedOnCar = false),
+    ObdCommand.RUN_TIME to Label("Run time", "min", checkedOnCar = false, divisor = 60.0),
+    ObdCommand.ODOMETER to Label("Odometer", "km", checkedOnCar = false)
+    // No entry for the manifold and barometric pressure: they only feed the boost chart.
+)
 
 private const val BMW_ORDER_BASE = 100_000
 private const val SLOW_EVERY_NTH_CYCLE = 10
 
 private fun decoderFor(signal: String): Decoder? {
     ObdCommand.entries.firstOrNull { it.code == signal }?.let { command ->
+        val label = LABELS[command] ?: return null
         val index = ObdCommand.DASHBOARD.indexOf(command)
         return Decoder(
-            title = readable(command.name),
-            unit = unitOf(command),
+            title = label.title,
+            unit = label.unit,
             stepped = command.everyNthCycle >= SLOW_EVERY_NTH_CYCLE,
-            order = if (index >= 0) index else ObdCommand.DASHBOARD.size + command.ordinal
-        ) { data ->
-            val response = "41 ${signal.substring(2)} " + data.joinToString(" ") { String.format(Locale.US, "%02X", it) }
-            (ObdProtocolParser.parseStandard(signal, response) as? ObdParseResult.Reading)?.reading?.value
-        }
+            order = if (index >= 0) index else ObdCommand.DASHBOARD.size + command.ordinal,
+            checkedOnCar = label.checkedOnCar
+        ) { data -> standardValue(signal, data)?.let { it / label.divisor } }
     }
     val value = BmwValue.entries.firstOrNull { signal == "${it.ecu}:22${it.did}" } ?: return null
     return Decoder(
-        title = readable(value.name),
+        title = if (value == BmwValue.OIL_TEMP) "Oil temp" else tireTitle(value),
         unit = if (value == BmwValue.OIL_TEMP) "°C" else "bar",
         stepped = true,
         order = BMW_ORDER_BASE + value.ordinal,
         minHoldMs = minHoldMsOf(value),
+        checkedOnCar = value != BmwValue.OIL_TEMP,
         decode = value::decode
     )
 }
 
-private fun unitOf(command: ObdCommand): String {
-    val type = when (command) {
-        ObdCommand.ENGINE_RPM -> SensorType.RPM
-        ObdCommand.VEHICLE_SPEED -> SensorType.SPEED
-        else -> SensorType.entries.firstOrNull { it.name == command.name }
-    }
-    return type?.unit.orEmpty()
+private fun tireTitle(value: BmwValue): String = when (value) {
+    BmwValue.TIRE_FRONT_LEFT -> "Tire FL"
+    BmwValue.TIRE_FRONT_RIGHT -> "Tire FR"
+    BmwValue.TIRE_REAR_LEFT -> "Tire RL"
+    else -> "Tire RR"
 }
 
-private fun readable(name: String): String =
-    name.lowercase(Locale.US).replace('_', ' ').replaceFirstChar { it.titlecase(Locale.US) }
+/** The decoded value of a standard PID, or null if it cannot be decoded. */
+private fun standardValue(signal: String, data: List<Int>): Double? {
+    val response = "41 ${signal.substring(2)} " + data.joinToString(" ") { String.format(Locale.US, "%02X", it) }
+    return (ObdProtocolParser.parseStandard(signal, response) as? ObdParseResult.Reading)?.reading?.value
+}
