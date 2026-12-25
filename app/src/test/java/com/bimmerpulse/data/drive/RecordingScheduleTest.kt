@@ -15,6 +15,7 @@ import com.bimmerpulse.domain.model.ObdCommand.COOLANT_TEMP
 import com.bimmerpulse.domain.model.ObdCommand.ENGINE_LOAD
 import com.bimmerpulse.domain.model.ObdCommand.ENGINE_RPM
 import com.bimmerpulse.domain.model.ObdCommand.FUEL_LEVEL
+import com.bimmerpulse.domain.model.ObdCommand.FUEL_RATE
 import com.bimmerpulse.domain.model.ObdCommand.INTAKE_AIR_TEMP
 import com.bimmerpulse.domain.model.ObdCommand.MANIFOLD_PRESSURE
 import com.bimmerpulse.domain.model.ObdCommand.ODOMETER
@@ -104,6 +105,45 @@ class RecordingScheduleTest {
             rig.samples.any { it.command == ACTUAL_TORQUE }
         )
         rig.assertVinNeverRead()
+    }
+
+    // ---- fuel rate ----
+
+    @Test
+    fun the_fuel_rate_belongs_to_the_recording_set_at_every_second_cycle() {
+        assertTrue(FUEL_RATE in RECORDING_SCHEDULE.commands)
+        assertEquals(2, nth(FUEL_RATE))
+    }
+
+    @Test
+    fun the_fuel_rate_is_handed_on_for_recording_even_when_no_screen_wants_it() = runTest {
+        val rig = Recording(this, "NO DATA\r\r>")
+        rig.car.replyOverride = {
+            when (it) {
+                "019D" -> "41 9D 00 36 00 36\r\r>"
+                "01A6" -> "NO DATA\r\r>"
+                else -> null
+            }
+        }
+        rig.runCycles(12)
+
+        val fuel = rig.samples.filter { it.command == FUEL_RATE }
+        assertTrue("no fuel rate among ${rig.samples.map { it.command }.distinct()}", fuel.isNotEmpty())
+        assertEquals(listOf(0x00, 0x36, 0x00, 0x36), fuel.first().data.toList())
+        assertTrue("asked ${rig.count(FUEL_RATE)} times in 12 cycles", rig.count(FUEL_RATE) in 5..7)
+        rig.assertVinNeverRead()
+    }
+
+    @Test
+    fun a_car_without_a_fuel_rate_is_read_and_recorded_as_before() = runTest {
+        val rig = Recording(this, "NO DATA\r\r>")
+        rig.car.replyOverride = { if (it == "019D" || it == "01A6") "NO DATA\r\r>" else null }
+        rig.runCycles(32)
+
+        val recorded = rig.samples.map { it.command }.toSet()
+        val missing = everyCycle + ENGINE_LOAD + ACTUAL_TORQUE - recorded
+        assertTrue("not recorded: $missing", missing.isEmpty())
+        assertTrue(rig.samples.none { it.command == FUEL_RATE })
     }
 
     // ---- odometer ----
