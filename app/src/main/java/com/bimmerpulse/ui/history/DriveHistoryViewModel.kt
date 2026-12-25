@@ -52,7 +52,13 @@ class DriveHistoryViewModel(
                 store.drives.collect { drives ->
                     val ids = drives.mapTo(mutableSetOf()) { it.id }
                     _uiState.update {
-                        it.copy(drives = drives, selected = it.selected.intersect(ids), distancesKm = it.distancesKm.filterKeys(ids::contains))
+                        it.copy(
+                            drives = drives,
+                            selected = it.selected.intersect(ids),
+                            // Nothing left to select: leave select mode.
+                            selecting = it.selecting && drives.isNotEmpty(),
+                            distancesKm = it.distancesKm.filterKeys(ids::contains)
+                        )
                     }
                     updateDistances(drives)
                 }
@@ -61,7 +67,7 @@ class DriveHistoryViewModel(
             } catch (e: Exception) {
                 // This view model is created with the app's screen: a broken database must not end the app.
                 _uiState.update {
-                    it.copy(drives = emptyList(), selected = emptySet(), error = "Could not read the drives: ${e.message}")
+                    it.copy(drives = emptyList(), selected = emptySet(), selecting = false, error = "Could not read the drives: ${e.message}")
                 }
             }
         }
@@ -99,9 +105,9 @@ class DriveHistoryViewModel(
         _uiState.update { it.copy(selected = emptySet()) }
     }
 
-    /** Enters select mode with nothing selected. */
+    /** Enters select mode with nothing selected; does nothing while there are no drives. */
     fun startSelecting() {
-        _uiState.update { it.copy(selecting = true, selected = emptySet()) }
+        _uiState.update { if (it.drives.isEmpty()) it else it.copy(selecting = true, selected = emptySet()) }
     }
 
     /** Leaves select mode and clears the selection. */
