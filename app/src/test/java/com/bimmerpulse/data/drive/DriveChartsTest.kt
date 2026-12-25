@@ -150,7 +150,8 @@ class DriveChartsTest {
         val charts = buildDriveCharts(samples)
 
         assertEquals(
-            listOf("010C", "010D", "0111", "0105", "0142", "0163", "01A6", "18:22DA25", "29:22DC98", "29:22DC99"),
+            // The odometer is a dashboard command (a gauge polls it), the reference torque is not.
+            listOf("010C", "010D", "0111", "0105", "0142", "01A6", "0163", "18:22DA25", "29:22DC98", "29:22DC99"),
             charts.charts.map { it.signal }
         )
     }

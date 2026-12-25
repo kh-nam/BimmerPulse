@@ -107,11 +107,12 @@ class DashboardLayoutTest {
     }
 
     @Test
-    fun the_dashboard_never_polls_the_odometer_and_the_vin_is_no_command() {
-        // The odometer is read for drive records only; no gauge shows it.
-        assertFalse(ObdCommand.ODOMETER in ObdCommand.DASHBOARD)
-        assertTrue(GaugeId.entries.none { ObdCommand.ODOMETER in it.commands })
-        assertFalse(ObdCommand.ODOMETER in DashboardLayout(GaugeId.entries.map { GaugeItem(it) }).pollCommands())
+    fun only_the_odometer_gauge_polls_the_odometer_and_the_vin_is_no_command() {
+        // Only the odometer gauge shows it (drive records read it on their own).
+        assertTrue(ObdCommand.ODOMETER in ObdCommand.DASHBOARD)
+        assertEquals(listOf(GaugeId.ODOMETER), GaugeId.entries.filter { ObdCommand.ODOMETER in it.commands })
+        assertFalse(ObdCommand.ODOMETER in DashboardLayout(GaugeId.entries.filter { it != GaugeId.ODOMETER }.map { GaugeItem(it) }).pollCommands())
+        assertTrue(ObdCommand.ODOMETER in DashboardLayout(GaugeId.entries.map { GaugeItem(it) }).pollCommands())
         // Mode 09 / 22F190 VIN are not Mode 01 commands at all.
         assertTrue(ObdCommand.entries.all { it.code.startsWith("01") })
     }

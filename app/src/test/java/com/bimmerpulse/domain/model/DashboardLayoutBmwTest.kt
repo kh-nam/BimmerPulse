@@ -10,6 +10,11 @@ class DashboardLayoutBmwTest {
 
     private val bmwGauges = listOf(GaugeId.OIL_TEMP, GaugeId.TIRE_FL, GaugeId.TIRE_FR, GaugeId.TIRE_RL, GaugeId.TIRE_RR)
 
+    /** The odometer and the four tire temperatures come after them; see DashboardLayoutOdometerTireTempTest. */
+    private val newerGauges = listOf(
+        GaugeId.ODOMETER, GaugeId.TIRE_TEMP_FL, GaugeId.TIRE_TEMP_FR, GaugeId.TIRE_TEMP_RL, GaugeId.TIRE_TEMP_RR
+    )
+
     private fun layout(vararg ids: GaugeId) = DashboardLayout(ids.map { GaugeItem(it) })
 
     // ---- the gauges ----
@@ -29,12 +34,12 @@ class DashboardLayoutBmwTest {
 
     @Test
     fun the_standard_gauges_have_no_bmw_value() {
-        GaugeId.entries.filter { it !in bmwGauges }.forEach { assertNull("$it", it.bmwValue) }
+        GaugeId.entries.filter { it !in bmwGauges && it !in newerGauges }.forEach { assertNull("$it", it.bmwValue) }
     }
 
     @Test
-    fun the_bmw_gauges_come_last_in_the_natural_order() {
-        assertEquals(bmwGauges, GaugeId.entries.takeLast(5))
+    fun the_bmw_gauges_come_before_the_newer_ones_in_the_natural_order() {
+        assertEquals(bmwGauges, GaugeId.entries.dropLast(newerGauges.size).takeLast(5))
     }
 
     @Test
@@ -47,10 +52,10 @@ class DashboardLayoutBmwTest {
     }
 
     @Test
-    fun the_bmw_gauges_are_the_last_ones_of_the_add_gauge_list() {
-        assertEquals(bmwGauges, DashboardLayout.DEFAULT.hidden.takeLast(5))
+    fun the_bmw_gauges_are_at_the_end_of_the_add_gauge_list_before_the_newer_ones() {
+        assertEquals(bmwGauges, DashboardLayout.DEFAULT.hidden.dropLast(newerGauges.size).takeLast(5))
         assertTrue(bmwGauges.all { it in DashboardLayout.DEFAULT.hidden })
-        assertEquals(bmwGauges, DashboardLayout(emptyList()).hidden.takeLast(5))
+        assertEquals(bmwGauges, DashboardLayout(emptyList()).hidden.dropLast(newerGauges.size).takeLast(5))
     }
 
     // ---- editing ----
@@ -138,7 +143,13 @@ class DashboardLayoutBmwTest {
             setOf(BmwValue.TIRE_FRONT_RIGHT, BmwValue.TIRE_REAR_LEFT),
             layout(GaugeId.TIRE_FR, GaugeId.SPEED, GaugeId.TIRE_RL).bmwValues()
         )
-        assertEquals(BmwValue.entries.toSet(), DashboardLayout(bmwGauges.map { GaugeItem(it) }).bmwValues())
+        assertEquals(
+            setOf(
+                BmwValue.OIL_TEMP, BmwValue.TIRE_FRONT_LEFT, BmwValue.TIRE_FRONT_RIGHT, BmwValue.TIRE_REAR_LEFT,
+                BmwValue.TIRE_REAR_RIGHT
+            ),
+            DashboardLayout(bmwGauges.map { GaugeItem(it) }).bmwValues()
+        )
     }
 
     @Test

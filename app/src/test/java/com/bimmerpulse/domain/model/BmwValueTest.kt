@@ -4,14 +4,19 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** The five BMW values (service 22) and how their bytes are decoded. */
+/** The BMW values (service 22) and how their bytes are decoded; the tire temperatures are in BmwValueTireTempTest. */
 class BmwValueTest {
+
+    private val pressures = listOf(
+        BmwValue.TIRE_FRONT_LEFT, BmwValue.TIRE_FRONT_RIGHT, BmwValue.TIRE_REAR_LEFT, BmwValue.TIRE_REAR_RIGHT
+    )
 
     private fun tire(high: Int, low: Int) = listOf(0, 0, 0, 0, 0, high, low, 0)
 
     @Test
-    fun the_five_values_have_their_ecu_and_did() {
-        assertEquals(5, BmwValue.entries.size)
+    fun the_values_have_their_ecu_and_did() {
+        // Oil, four pressures and four temperatures (a tire's temperature is in the answer of its pressure).
+        assertEquals(9, BmwValue.entries.size)
         assertEquals("18" to "DA25", BmwValue.OIL_TEMP.ecu to BmwValue.OIL_TEMP.did)
         assertEquals("29" to "DC98", BmwValue.TIRE_FRONT_LEFT.ecu to BmwValue.TIRE_FRONT_LEFT.did)
         assertEquals("29" to "DC99", BmwValue.TIRE_FRONT_RIGHT.ecu to BmwValue.TIRE_FRONT_RIGHT.did)
@@ -21,7 +26,7 @@ class BmwValueTest {
 
     @Test
     fun a_tire_pressure_is_bytes_five_and_six_in_millibar_converted_to_bar() {
-        BmwValue.entries.filter { it != BmwValue.OIL_TEMP }.forEach {
+        pressures.forEach {
             assertEquals("$it", 2.4, it.decode(tire(0x09, 0x60))!!, 1e-9)
             assertEquals("$it", 2.5, it.decode(tire(0x09, 0xC4))!!, 1e-9)
             assertEquals("$it", 2.3, it.decode(tire(0x08, 0xFC))!!, 1e-9)
@@ -38,7 +43,7 @@ class BmwValueTest {
 
     @Test
     fun a_tire_pressure_needs_at_least_seven_bytes() {
-        BmwValue.entries.filter { it != BmwValue.OIL_TEMP }.forEach {
+        pressures.forEach {
             assertNull("$it", it.decode(emptyList()))
             assertNull("$it", it.decode(listOf(0, 0, 0, 0, 0)))
             assertNull("$it", it.decode(listOf(0, 0, 0, 0, 0, 0x09)))

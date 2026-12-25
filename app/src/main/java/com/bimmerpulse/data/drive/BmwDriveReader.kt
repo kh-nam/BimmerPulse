@@ -70,7 +70,9 @@ class BmwDriveReader(
         TIRES(
             20_000,
             listOf(
-                BmwValue.TIRE_FRONT_LEFT, BmwValue.TIRE_FRONT_RIGHT, BmwValue.TIRE_REAR_LEFT, BmwValue.TIRE_REAR_RIGHT
+                BmwValue.TIRE_FRONT_LEFT, BmwValue.TIRE_FRONT_RIGHT, BmwValue.TIRE_REAR_LEFT, BmwValue.TIRE_REAR_RIGHT,
+                BmwValue.TIRE_TEMP_FRONT_LEFT, BmwValue.TIRE_TEMP_FRONT_RIGHT,
+                BmwValue.TIRE_TEMP_REAR_LEFT, BmwValue.TIRE_TEMP_REAR_RIGHT
             )
         )
     }
@@ -173,7 +175,8 @@ class BmwDriveReader(
         }
         val (group, _, members) = due.minByOrNull { it.second } ?: return emptyList()
         groupDueMs[group] = now + group.intervalMs
-        return members.map { DidRequest(it.ecu, it.did) }
+        // A tire's pressure and temperature share one DID: ask it once.
+        return members.map { DidRequest(it.ecu, it.did) }.distinct()
     }
 
     private suspend fun read(
@@ -203,8 +206,12 @@ class BmwDriveReader(
             if (answer is BmwDidResponse.Positive && answer.complete) {
                 succeeded(request, answer.data, startedMs)
                 if (enabled()) onSample(DriveSample(clock(), "$ecu:22${request.did}", answer.data), adapter)
-                BmwValue.entries.firstOrNull { it.ecu == ecu && it.did == request.did }
-                    ?.let { value -> value.decode(answer.data)?.let { values = values + (value to it) } }
+                // One answer can hold several values (a tire's pressure and temperature). The first is the DID's
+                // own value and always kept; the others only while a gauge shows them.
+                val wanted = gauged()
+                BmwValue.entries.filter { it.ecu == ecu && it.did == request.did }.forEachIndexed { index, value ->
+                    if (index == 0 || value in wanted) value.decode(answer.data)?.let { values = values + (value to it) }
+                }
             } else {
                 failed(request, startedMs)
             }
@@ -267,13 +274,17 @@ class BmwDriveReader(
         const val DID_TIMEOUT_MS = 2_000L
         const val DASHBOARD_INTERVAL_MS = 10_000L
 
-        /** What a mock adapter shows for the gauges: ordinary tire pressures and a warm oil. */
+        /** What a mock adapter shows for the gauges: ordinary tire pressures and temperatures and a warm oil. */
         val DEMO_VALUES = mapOf(
             BmwValue.OIL_TEMP to 90.0,
             BmwValue.TIRE_FRONT_LEFT to 2.4,
             BmwValue.TIRE_FRONT_RIGHT to 2.4,
             BmwValue.TIRE_REAR_LEFT to 2.5,
-            BmwValue.TIRE_REAR_RIGHT to 2.5
+            BmwValue.TIRE_REAR_RIGHT to 2.5,
+            BmwValue.TIRE_TEMP_FRONT_LEFT to 18.0,
+            BmwValue.TIRE_TEMP_FRONT_RIGHT to 18.0,
+            BmwValue.TIRE_TEMP_REAR_LEFT to 17.0,
+            BmwValue.TIRE_TEMP_REAR_RIGHT to 17.0
         )
         val TIRE_DIDS = setOf("DC98", "DC99", "DC9A", "DC9B")
 

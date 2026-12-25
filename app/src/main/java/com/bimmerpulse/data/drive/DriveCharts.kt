@@ -208,7 +208,7 @@ private val LABELS: Map<ObdCommand, Label> = mapOf(
     ObdCommand.COMMANDED_LAMBDA to Label("Lambda", "λ", checkedOnCar = false),
     ObdCommand.ABSOLUTE_LOAD to Label("Absolute load", "%", checkedOnCar = false),
     ObdCommand.RUN_TIME to Label("Run time", "min", checkedOnCar = false, divisor = 60.0),
-    ObdCommand.ODOMETER to Label("Odometer", "km", checkedOnCar = false)
+    ObdCommand.ODOMETER to Label("Odometer", "km") // 01A6 matches the cluster (2026-12-25)
     // No entry for the barometric pressure: it only feeds the boost chart.
 )
 

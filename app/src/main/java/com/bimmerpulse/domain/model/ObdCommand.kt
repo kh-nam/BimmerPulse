@@ -8,7 +8,7 @@ package com.bimmerpulse.domain.model
  * screen asks for them: pass the wanted list to `VehicleRepositoryImpl(commands = { ... })`. Slow-changing values
  * use [everyNthCycle] so they do not slow every cycle down.
  *
- * [ODOMETER] is read for drive records only; no gauge shows it.
+ * [ODOMETER] is read for drive records and for the odometer gauge.
  *
  * Deliberately absent: multi-value PIDs (0167/0168 coolant/intake temps with a sensor-presence byte) and PIDs whose
  * meaning on this car is unclear (7A, 9D, ...).
@@ -81,7 +81,7 @@ enum class ObdCommand(val code: String, val everyNthCycle: Int = 1) {
             ENGINE_RPM, VEHICLE_SPEED, MANIFOLD_PRESSURE, THROTTLE_POSITION, ACCELERATOR_PEDAL, TIMING_ADVANCE,
             ENGINE_LOAD, ABSOLUTE_LOAD, ACTUAL_TORQUE, COMMANDED_LAMBDA, SHORT_TERM_FUEL_TRIM,
             FUEL_RAIL_PRESSURE, INTAKE_AIR_TEMP, CATALYST_TEMP, COOLANT_TEMP, BATTERY_VOLTAGE, RUN_TIME,
-            LONG_TERM_FUEL_TRIM, FUEL_LEVEL, AMBIENT_AIR_TEMP, BAROMETRIC_PRESSURE
+            LONG_TERM_FUEL_TRIM, FUEL_LEVEL, AMBIENT_AIR_TEMP, BAROMETRIC_PRESSURE, ODOMETER
         )
 
         /**

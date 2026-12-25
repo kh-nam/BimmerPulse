@@ -461,9 +461,9 @@ internal fun alertText(alert: DashboardAlert, metrics: SensorMetrics): String = 
     AlertKind.BATTERY_HIGH -> "Battery voltage high: ${metrics.batteryVoltage.format(1)} V"
 }
 
-/** "--" until a value is known. */
-internal fun Double?.format(decimals: Int): String =
-    this?.let { String.format(Locale.US, "%.${decimals}f", it) } ?: "--"
+/** "--" until a value is known; [grouping] adds a comma after the thousands (23,456.7). */
+internal fun Double?.format(decimals: Int, grouping: Boolean = false): String =
+    this?.let { String.format(Locale.US, if (grouping) "%,.${decimals}f" else "%.${decimals}f", it) } ?: "--"
 
 @Preview(widthDp = 400, heightDp = 860)
 @Composable

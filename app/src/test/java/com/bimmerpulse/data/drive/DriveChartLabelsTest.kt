@@ -42,8 +42,13 @@ class DriveChartLabelsTest {
         Case(GaugeId.TIRE_FL, "29:22DC98", listOf(0, 0, 0, 0, 0, 0x09, 0x60, 0), 2.4),
         Case(GaugeId.TIRE_FR, "29:22DC99", listOf(0, 0, 0, 0, 0, 0x09, 0x60, 0), 2.4),
         Case(GaugeId.TIRE_RL, "29:22DC9A", listOf(0, 0, 0, 0, 0, 0x09, 0x60, 0), 2.4),
-        Case(GaugeId.TIRE_RR, "29:22DC9B", listOf(0, 0, 0, 0, 0, 0x09, 0x60, 0), 2.4)
+        Case(GaugeId.TIRE_RR, "29:22DC9B", listOf(0, 0, 0, 0, 0, 0x09, 0x60, 0), 2.4),
+        Case(GaugeId.ODOMETER, "01A6", listOf(0x00, 0x03, 0x94, 0x47), 23_456.7)
     )
+
+    /** Their DID holds the pressure, which is the chart of that DID; the temperature has no chart of its own yet. */
+    private val noChartGauges =
+        setOf(GaugeId.TIRE_TEMP_FL, GaugeId.TIRE_TEMP_FR, GaugeId.TIRE_TEMP_RL, GaugeId.TIRE_TEMP_RR)
 
     private val allCases: DriveCharts by lazy {
         buildDriveCharts(cases.mapIndexed { i, c -> DriveSample(t0 + i * 100L, c.signal, c.data) })
@@ -70,7 +75,7 @@ class DriveChartLabelsTest {
 
     @Test
     fun every_gauge_is_either_mapped_to_a_signal_or_boost() {
-        val covered = cases.map { it.gauge }.toSet() + GaugeId.BOOST
+        val covered = cases.map { it.gauge }.toSet() + GaugeId.BOOST + noChartGauges
 
         assertEquals(
             "a new gauge needs a decision here: ${GaugeId.values().toSet() - covered}",
@@ -281,14 +286,14 @@ class DriveChartLabelsTest {
     }
 
     @Test
-    fun the_odometer_chart_is_in_km_and_not_checked_on_a_car() {
+    fun the_odometer_chart_is_in_km_and_checked_on_a_car() {
         val tenthsKm = 2000
         val data = listOf(24, 16, 8, 0).map { (tenthsKm shr it) and 0xFF }
         val charts = buildDriveCharts(listOf(DriveSample(t0, "01A6", data)))
 
         val odometer = charts.chart("01A6")
         assertEquals("km", odometer.unit)
-        assertFalse(odometer.checkedOnCar)
+        assertTrue(odometer.checkedOnCar) // 01A6 matches the cluster (2026-12-25)
         assertEquals(200.0, odometer.points.single().value, 0.001)
     }
 
@@ -324,7 +329,7 @@ class DriveChartLabelsTest {
         val charts = buildDriveCharts(samples)
 
         assertEquals(
-            listOf("010C", "010D", "boost", "010B", "0111", "0105", "0142", "0163", "01A6", "18:22DA25", "29:22DC98", "29:22DC99"),
+            listOf("010C", "010D", "boost", "010B", "0111", "0105", "0142", "01A6", "0163", "18:22DA25", "29:22DC98", "29:22DC99"),
             charts.charts.map { it.signal }
         )
     }

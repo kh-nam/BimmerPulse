@@ -28,6 +28,8 @@ internal data class GaugeSpec(
      * logged yet; the editor says so, since the value may stay empty (NO DATA) or need checking.
      */
     val checkedOnCar: Boolean = true,
+    /** Thousands separator in the shown value. */
+    val grouping: Boolean = false,
     val value: (SensorMetrics) -> Double?
 )
 
@@ -100,10 +102,22 @@ internal val GaugeId.spec: GaugeSpec
         GaugeId.TIRE_FR -> tireSpec("Tire FR", "Front right tire pressure", BmwValue.TIRE_FRONT_RIGHT)
         GaugeId.TIRE_RL -> tireSpec("Tire RL", "Rear left tire pressure", BmwValue.TIRE_REAR_LEFT)
         GaugeId.TIRE_RR -> tireSpec("Tire RR", "Rear right tire pressure", BmwValue.TIRE_REAR_RIGHT)
+        GaugeId.ODOMETER -> GaugeSpec(
+            "Odometer", "km", 1, 0.0, 1_000_000.0, note = "Total distance of the car", grouping = true
+        ) { it.odometerKm }
+        GaugeId.TIRE_TEMP_FL -> tireTempSpec("Tire FL temp", "Front left", BmwValue.TIRE_TEMP_FRONT_LEFT)
+        GaugeId.TIRE_TEMP_FR -> tireTempSpec("Tire FR temp", "Front right", BmwValue.TIRE_TEMP_FRONT_RIGHT)
+        GaugeId.TIRE_TEMP_RL -> tireTempSpec("Tire RL temp", "Rear left", BmwValue.TIRE_TEMP_REAR_LEFT)
+        GaugeId.TIRE_TEMP_RR -> tireTempSpec("Tire RR temp", "Rear right", BmwValue.TIRE_TEMP_REAR_RIGHT)
     }
 
 private fun tireSpec(label: String, note: String, value: BmwValue) = GaugeSpec(
     label, "bar", 2, 1.0, 4.0, note = "$note (BMW value)"
+) { it.bmwValues[value] }
+
+private fun tireTempSpec(label: String, position: String, value: BmwValue) = GaugeSpec(
+    label, "°C", 0, -10.0, 60.0, checkedOnCar = false,
+    note = "$position tire temperature (BMW value, byte not verified on a car)"
 ) { it.bmwValues[value] }
 
 /** One dashboard gauge in its chosen style. */
@@ -120,12 +134,12 @@ internal fun Gauge(
     val level = spec.alertSensor?.let { DashboardAlerts.levelFor(alerts, it) }
     when (item.style) {
         GaugeStyle.ARC -> ArcGauge(
-            label = spec.label, value = value, valueText = value.format(spec.decimals), unit = spec.unit,
+            label = spec.label, value = value, valueText = value.format(spec.decimals, spec.grouping), unit = spec.unit,
             min = spec.min, max = spec.max, redlineFrom = spec.redlineFrom, level = level, stale = stale,
             modifier = modifier
         )
         GaugeStyle.TILE -> ValueTile(
-            label = spec.label, valueText = value.format(spec.decimals), unit = spec.unit,
+            label = spec.label, valueText = value.format(spec.decimals, spec.grouping), unit = spec.unit,
             level = level, stale = stale, modifier = modifier
         )
     }

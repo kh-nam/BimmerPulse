@@ -34,7 +34,12 @@ enum class GaugeId(
     TIRE_FL(emptyList(), GaugeStyle.TILE, BmwValue.TIRE_FRONT_LEFT),
     TIRE_FR(emptyList(), GaugeStyle.TILE, BmwValue.TIRE_FRONT_RIGHT),
     TIRE_RL(emptyList(), GaugeStyle.TILE, BmwValue.TIRE_REAR_LEFT),
-    TIRE_RR(emptyList(), GaugeStyle.TILE, BmwValue.TIRE_REAR_RIGHT)
+    TIRE_RR(emptyList(), GaugeStyle.TILE, BmwValue.TIRE_REAR_RIGHT),
+    ODOMETER(listOf(ObdCommand.ODOMETER), GaugeStyle.TILE),
+    TIRE_TEMP_FL(emptyList(), GaugeStyle.TILE, BmwValue.TIRE_TEMP_FRONT_LEFT),
+    TIRE_TEMP_FR(emptyList(), GaugeStyle.TILE, BmwValue.TIRE_TEMP_FRONT_RIGHT),
+    TIRE_TEMP_RL(emptyList(), GaugeStyle.TILE, BmwValue.TIRE_TEMP_REAR_LEFT),
+    TIRE_TEMP_RR(emptyList(), GaugeStyle.TILE, BmwValue.TIRE_TEMP_REAR_RIGHT)
 }
 
 data class GaugeItem(val id: GaugeId, val style: GaugeStyle = id.defaultStyle)
