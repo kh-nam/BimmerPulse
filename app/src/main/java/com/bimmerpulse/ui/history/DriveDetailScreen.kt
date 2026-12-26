@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -67,6 +67,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -214,46 +215,52 @@ fun DriveDetailScreen(viewModel: DriveDetailViewModel, onBack: () -> Unit) {
         val charts = remember(state.charts, units) { state.charts?.inUnits(units) }
         val window = Window(state.visibleStartMs, state.visibleEndMs)
         when {
-            charts != null && charts.charts.isNotEmpty() -> Column(
+            charts != null && charts.charts.isNotEmpty() -> BoxWithConstraints(
                 modifier = Modifier.fillMaxSize().padding(padding)
             ) {
                 // The route stays on top while the charts scroll below it; a drive without positions has no map.
-                // Up to 220dp, and a share of the height on a short (landscape) screen so the charts keep room.
-                if (state.locations.isNotEmpty()) {
-                    DriveRouteMap(
-                        state.locations, state.selectedLocation,
-                        Modifier.weight(0.6f).heightIn(max = 220.dp).padding(horizontal = 16.dp, vertical = 4.dp),
-                        heading = state.selectedHeading
-                    )
-                } else {
-                    // Instead of the map: why there is none, if the user can change it now.
-                    val location = rememberLocationStatus().value
-                    routeHint(hasLocations = false, location.access, location.serviceOn)?.let { hint ->
-                        Text(
-                            hint, color = Color.Gray, fontSize = 12.sp,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                // The map itself is up to 190dp high (196dp with its 4dp top and 2dp bottom padding) and 28dp in from each
+                // side, which is 328x190dp on a 384dp-wide screen; on a short (landscape) screen it is a share of the height
+                // so the charts keep room. Not a weight: the space a capped weighted map leaves unused is not given to the
+                // charts, it stays empty below them. Only the charts have a weight, and they take all the rest.
+                val mapHeight = min(196.dp, maxHeight * 0.375f)
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (state.locations.isNotEmpty()) {
+                        DriveRouteMap(
+                            state.locations, state.selectedLocation,
+                            Modifier.height(mapHeight).padding(start = 28.dp, end = 28.dp, top = 4.dp, bottom = 2.dp),
+                            heading = state.selectedHeading
                         )
+                    } else {
+                        // Instead of the map: why there is none, if the user can change it now.
+                        val location = rememberLocationStatus().value
+                        routeHint(hasLocations = false, location.access, location.serviceOn)?.let { hint ->
+                            Text(
+                                hint, color = Color.Gray, fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                            )
+                        }
                     }
-                }
-                SelectionBar(state.selectedElapsedMs, charts.durationMs, state.drive?.startedAtMs, state.exporting)
-                ZoomBar(state.zoomed, state.visibleStartMs, state.visibleEndMs, viewModel::resetZoom)
-                state.error?.let { Text(it, color = Color(0xFFEF9A9A), fontSize = 13.sp, modifier = Modifier.padding(16.dp)) }
-                LazyColumn(
-                    modifier = Modifier.weight(1f).navigationBarsPadding(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(charts.charts, key = { it.signal }) { chart ->
-                        ChartCard(
-                            chart = chart,
-                            durationMs = charts.durationMs,
-                            window = window,
-                            selectedMs = state.selectedElapsedMs,
-                            onSelect = viewModel::select,
-                            onClear = viewModel::clearSelection,
-                            onZoom = viewModel::zoom,
-                            onPan = viewModel::pan
-                        )
+                    SelectionBar(state.selectedElapsedMs, charts.durationMs, state.drive?.startedAtMs, state.exporting)
+                    ZoomBar(state.zoomed, state.visibleStartMs, state.visibleEndMs, viewModel::resetZoom)
+                    state.error?.let { Text(it, color = Color(0xFFEF9A9A), fontSize = 13.sp, modifier = Modifier.padding(16.dp)) }
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).navigationBarsPadding(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(charts.charts, key = { it.signal }) { chart ->
+                            ChartCard(
+                                chart = chart,
+                                durationMs = charts.durationMs,
+                                window = window,
+                                selectedMs = state.selectedElapsedMs,
+                                onSelect = viewModel::select,
+                                onClear = viewModel::clearSelection,
+                                onZoom = viewModel::zoom,
+                                onPan = viewModel::pan
+                            )
+                        }
                     }
                 }
             }
@@ -328,7 +335,7 @@ private fun SelectionBar(selectedMs: Long?, durationMs: Long, startedAtMs: Long?
         // below at every touch.
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)
     )
 }
 
@@ -344,7 +351,7 @@ private fun ZoomBar(zoomed: Boolean, startMs: Long, endMs: Long, onShowAll: () -
             .fillMaxWidth()
             .alpha(if (zoomed) 1f else 0f)
             .then(if (zoomed) Modifier else Modifier.clearAndSetSemantics {})
-            .padding(start = 16.dp, end = 8.dp, bottom = 2.dp),
+            .padding(start = 16.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -363,7 +370,7 @@ private fun ZoomBar(zoomed: Boolean, startMs: Long, endMs: Long, onShowAll: () -
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
-            modifier = Modifier.clickable(enabled = zoomed, onClick = onShowAll).padding(horizontal = 8.dp, vertical = 6.dp)
+            modifier = Modifier.clickable(enabled = zoomed, onClick = onShowAll).padding(horizontal = 8.dp, vertical = 3.dp)
         )
     }
 }
