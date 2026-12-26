@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -30,6 +31,7 @@ import com.bimmerpulse.data.polling.PollSchedule
 import com.bimmerpulse.domain.model.ObdCommand
 import com.bimmerpulse.domain.usecase.ObserveVehicleMetricsUseCase
 import com.bimmerpulse.ui.common.KeepScreenOnEffect
+import com.bimmerpulse.ui.common.LocalUnits
 import com.bimmerpulse.ui.connection.AdapterPickerScreen
 import com.bimmerpulse.ui.connection.ConnectionViewModel
 import com.bimmerpulse.ui.dashboard.DashboardEditorScreen
@@ -45,8 +47,10 @@ import com.bimmerpulse.ui.probe.ProbeViewModel
 import com.bimmerpulse.ui.probe.shareArchiveDir
 import com.bimmerpulse.ui.settings.CarPickerScreen
 import com.bimmerpulse.ui.settings.SettingsScreen
+import com.bimmerpulse.ui.settings.UnitsScreen
+import com.bimmerpulse.ui.settings.UnitsViewModel
 
-private enum class Screen { DASHBOARD, DASHBOARD_EDITOR, SETTINGS, ADAPTER_PICKER, CAR_PICKER, PROBE, DRIVE_HISTORY, DRIVE_DETAIL }
+private enum class Screen { DASHBOARD, DASHBOARD_EDITOR, SETTINGS, ADAPTER_PICKER, CAR_PICKER, UNITS, PROBE, DRIVE_HISTORY, DRIVE_DETAIL }
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -116,6 +120,10 @@ class MainActivity : ComponentActivity() {
                 factory = viewModelFactory {
                     initializer { DashboardEditorViewModel(app.dashboardLayoutRepository) }
                 }
+            )
+
+            val unitsViewModel: UnitsViewModel = viewModel(
+                factory = viewModelFactory { initializer { UnitsViewModel(app.unitSettingsRepository) } }
             )
 
             val driveExporter = remember { DriveExporter(app.driveStore, shareArchiveDir(app)) }
@@ -203,121 +211,129 @@ class MainActivity : ComponentActivity() {
             }
             // Where the OBD adapter picker was opened from, so Back returns there.
             var pickerFromSettings by rememberSaveable { mutableStateOf(false) }
-            when (screen) {
-                // Back on the dashboard is left to the system: it is the start screen.
-                Screen.DASHBOARD -> {
-                    val keepScreenOn by connectionViewModel.keepScreenOnEnabled.collectAsState()
-                    KeepScreenOnEffect(keepScreenOn)
-                    DashboardScreen(
-                        viewModel = dashboardViewModel,
-                        connectionViewModel = connectionViewModel,
-                        onEditLayout = { screen = Screen.DASHBOARD_EDITOR },
-                        onOpenDriveHistory = { screen = Screen.DRIVE_HISTORY },
-                        onOpenSettings = {
-                            // Leaving on purpose: free the adapter at once (no grace period) for diagnostics.
-                            dashboardViewModel.stop(immediately = true)
-                            screen = Screen.SETTINGS
-                        },
-                        onOpenAdapterPicker = {
-                            pickerFromSettings = false
-                            screen = Screen.ADAPTER_PICKER
-                        }
-                    )
-                }
-                Screen.DASHBOARD_EDITOR -> {
-                    // Keeps polling meanwhile, so edits show on the dashboard at once (no new adapter reset).
-                    val isMockMode by connectionViewModel.isMockMode.collectAsState()
-                    PollWhileVisible(dashboardViewModel, sessionKey = isMockMode)
-                    BackHandler { screen = Screen.DASHBOARD }
-                    DashboardEditorScreen(viewModel = dashboardEditorViewModel, onBack = { screen = Screen.DASHBOARD })
-                }
-                Screen.SETTINGS -> {
-                    BackHandler { screen = Screen.DASHBOARD }
-                    SettingsScreen(
-                        viewModel = connectionViewModel,
-                        onBack = { screen = Screen.DASHBOARD },
-                        onOpenAdapterPicker = {
-                            pickerFromSettings = true
-                            screen = Screen.ADAPTER_PICKER
-                        },
-                        onOpenDiagnostics = { screen = Screen.PROBE },
-                        carName = car?.name,
-                        onOpenCarPicker = {
-                            carMessage = null
-                            screen = Screen.CAR_PICKER
-                        }
-                    )
-                }
-                Screen.CAR_PICKER -> {
-                    BackHandler { screen = Screen.SETTINGS }
-                    // All paired devices: the head unit is not an OBD adapter, so the adapter filter doesn't apply.
-                    val devices = remember { app.realSession.source.getPairedDevices() }
-                    CarPickerScreen(
-                        car = car,
-                        devices = devices,
-                        message = carMessage,
-                        onPick = { device ->
-                            carMessage = null
-                            app.carRegistration.register(
-                                device,
-                                onConfirmationNeeded = { sender ->
-                                    carConfirmationLauncher.launch(IntentSenderRequest.Builder(sender).build())
-                                },
-                                onResult = { error ->
-                                    carMessage = error
-                                    val canNotify = ContextCompat.checkSelfPermission(
-                                        this@MainActivity, Manifest.permission.POST_NOTIFICATIONS
-                                    ) == PackageManager.PERMISSION_GRANTED
-                                    if (error == null && !canNotify) {
-                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    }
-                                }
-                            )
-                        },
-                        onRemove = {
-                            carMessage = null
-                            app.carRegistration.unregister()
-                        },
-                        onBack = { screen = Screen.SETTINGS }
-                    )
-                }
-                Screen.ADAPTER_PICKER -> {
-                    // Opened over the dashboard, polling goes on: stopping it would cut a reconnect in progress.
-                    if (!pickerFromSettings) {
+            val units by unitsViewModel.units.collectAsState()
+            CompositionLocalProvider(LocalUnits provides units) {
+                when (screen) {
+                    // Back on the dashboard is left to the system: it is the start screen.
+                    Screen.DASHBOARD -> {
+                        val keepScreenOn by connectionViewModel.keepScreenOnEnabled.collectAsState()
+                        KeepScreenOnEffect(keepScreenOn)
+                        DashboardScreen(
+                            viewModel = dashboardViewModel,
+                            connectionViewModel = connectionViewModel,
+                            onEditLayout = { screen = Screen.DASHBOARD_EDITOR },
+                            onOpenDriveHistory = { screen = Screen.DRIVE_HISTORY },
+                            onOpenSettings = {
+                                // Leaving on purpose: free the adapter at once (no grace period) for diagnostics.
+                                dashboardViewModel.stop(immediately = true)
+                                screen = Screen.SETTINGS
+                            },
+                            onOpenAdapterPicker = {
+                                pickerFromSettings = false
+                                screen = Screen.ADAPTER_PICKER
+                            }
+                        )
+                    }
+                    Screen.DASHBOARD_EDITOR -> {
+                        // Keeps polling meanwhile, so edits show on the dashboard at once (no new adapter reset).
                         val isMockMode by connectionViewModel.isMockMode.collectAsState()
                         PollWhileVisible(dashboardViewModel, sessionKey = isMockMode)
+                        BackHandler { screen = Screen.DASHBOARD }
+                        DashboardEditorScreen(viewModel = dashboardEditorViewModel, onBack = { screen = Screen.DASHBOARD })
                     }
-                    val goBack = { screen = if (pickerFromSettings) Screen.SETTINGS else Screen.DASHBOARD }
-                    BackHandler(onBack = goBack)
-                    AdapterPickerScreen(
-                        viewModel = connectionViewModel,
-                        onBack = goBack,
-                        onConnected = { screen = Screen.DASHBOARD }
-                    )
-                }
-                Screen.DRIVE_HISTORY -> {
-                    BackHandler { screen = Screen.DASHBOARD }
-                    DriveHistoryScreen(
-                        viewModel = driveHistoryViewModel,
-                        onOpenDrive = { id ->
-                            openDriveId = id
-                            screen = Screen.DRIVE_DETAIL
-                        },
-                        onBack = { screen = Screen.DASHBOARD }
-                    )
-                }
-                Screen.DRIVE_DETAIL -> {
-                    BackHandler { screen = Screen.DRIVE_HISTORY }
-                    DriveDetailRoute(
-                        store = app.driveStore,
-                        driveId = openDriveId,
-                        export = driveExporter::export,
-                        onBack = { screen = Screen.DRIVE_HISTORY }
-                    )
-                }
-                Screen.PROBE -> {
-                    BackHandler { screen = Screen.SETTINGS }
-                    ProbeScreen(viewModel = probeViewModel, onBack = { screen = Screen.SETTINGS })
+                    Screen.SETTINGS -> {
+                        BackHandler { screen = Screen.DASHBOARD }
+                        SettingsScreen(
+                            viewModel = connectionViewModel,
+                            onBack = { screen = Screen.DASHBOARD },
+                            onOpenAdapterPicker = {
+                                pickerFromSettings = true
+                                screen = Screen.ADAPTER_PICKER
+                            },
+                            onOpenDiagnostics = { screen = Screen.PROBE },
+                            carName = car?.name,
+                            onOpenCarPicker = {
+                                carMessage = null
+                                screen = Screen.CAR_PICKER
+                            },
+                            onOpenUnits = { screen = Screen.UNITS }
+                        )
+                    }
+                    Screen.UNITS -> {
+                        BackHandler { screen = Screen.SETTINGS }
+                        UnitsScreen(viewModel = unitsViewModel, onBack = { screen = Screen.SETTINGS })
+                    }
+                    Screen.CAR_PICKER -> {
+                        BackHandler { screen = Screen.SETTINGS }
+                        // All paired devices: the head unit is not an OBD adapter, so the adapter filter doesn't apply.
+                        val devices = remember { app.realSession.source.getPairedDevices() }
+                        CarPickerScreen(
+                            car = car,
+                            devices = devices,
+                            message = carMessage,
+                            onPick = { device ->
+                                carMessage = null
+                                app.carRegistration.register(
+                                    device,
+                                    onConfirmationNeeded = { sender ->
+                                        carConfirmationLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                                    },
+                                    onResult = { error ->
+                                        carMessage = error
+                                        val canNotify = ContextCompat.checkSelfPermission(
+                                            this@MainActivity, Manifest.permission.POST_NOTIFICATIONS
+                                        ) == PackageManager.PERMISSION_GRANTED
+                                        if (error == null && !canNotify) {
+                                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        }
+                                    }
+                                )
+                            },
+                            onRemove = {
+                                carMessage = null
+                                app.carRegistration.unregister()
+                            },
+                            onBack = { screen = Screen.SETTINGS }
+                        )
+                    }
+                    Screen.ADAPTER_PICKER -> {
+                        // Opened over the dashboard, polling goes on: stopping it would cut a reconnect in progress.
+                        if (!pickerFromSettings) {
+                            val isMockMode by connectionViewModel.isMockMode.collectAsState()
+                            PollWhileVisible(dashboardViewModel, sessionKey = isMockMode)
+                        }
+                        val goBack = { screen = if (pickerFromSettings) Screen.SETTINGS else Screen.DASHBOARD }
+                        BackHandler(onBack = goBack)
+                        AdapterPickerScreen(
+                            viewModel = connectionViewModel,
+                            onBack = goBack,
+                            onConnected = { screen = Screen.DASHBOARD }
+                        )
+                    }
+                    Screen.DRIVE_HISTORY -> {
+                        BackHandler { screen = Screen.DASHBOARD }
+                        DriveHistoryScreen(
+                            viewModel = driveHistoryViewModel,
+                            onOpenDrive = { id ->
+                                openDriveId = id
+                                screen = Screen.DRIVE_DETAIL
+                            },
+                            onBack = { screen = Screen.DASHBOARD }
+                        )
+                    }
+                    Screen.DRIVE_DETAIL -> {
+                        BackHandler { screen = Screen.DRIVE_HISTORY }
+                        DriveDetailRoute(
+                            store = app.driveStore,
+                            driveId = openDriveId,
+                            export = driveExporter::export,
+                            onBack = { screen = Screen.DRIVE_HISTORY }
+                        )
+                    }
+                    Screen.PROBE -> {
+                        BackHandler { screen = Screen.SETTINGS }
+                        ProbeScreen(viewModel = probeViewModel, onBack = { screen = Screen.SETTINGS })
+                    }
                 }
             }
         }

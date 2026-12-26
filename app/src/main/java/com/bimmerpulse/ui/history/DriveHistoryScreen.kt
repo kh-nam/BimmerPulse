@@ -47,6 +47,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bimmerpulse.data.drive.DriveInfo
+import com.bimmerpulse.domain.model.formatDistance
+import com.bimmerpulse.ui.common.LocalUnits
 import com.bimmerpulse.ui.probe.shareFile
 import java.time.Instant
 import java.time.ZoneId
@@ -237,7 +239,7 @@ private fun DriveRow(
                 Text(
                     text = listOfNotNull(
                         duration(drive.durationMs),
-                        distanceKm?.let { String.format(Locale.US, "%.1f km", it) },
+                        distanceKm?.let(LocalUnits.current::formatDistance),
                         size(drive.sizeBytes),
                         "Mock".takeIf { drive.isMock }
                     ).joinToString(" · "),

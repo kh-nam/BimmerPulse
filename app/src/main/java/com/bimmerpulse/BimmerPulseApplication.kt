@@ -33,6 +33,7 @@ import com.bimmerpulse.data.logging.ObdSessionLogger
 import com.bimmerpulse.data.probe.ScanProgressRepository
 import com.bimmerpulse.data.session.ObdSession
 import com.bimmerpulse.data.settings.DataStoreConnectionSettingsRepository
+import com.bimmerpulse.data.settings.DataStoreUnitSettingsRepository
 import com.bimmerpulse.data.settings.DataStoreDashboardLayoutRepository
 import com.bimmerpulse.data.settings.DataStoreScanProgressRepository
 import com.bimmerpulse.data.trip.TripSession
@@ -41,6 +42,7 @@ import com.bimmerpulse.trip.CarRegistration
 import com.bimmerpulse.trip.TripForegroundService
 import com.bimmerpulse.domain.model.ConnectionState
 import com.bimmerpulse.domain.repository.ConnectionSettingsRepository
+import com.bimmerpulse.domain.repository.UnitSettingsRepository
 import com.bimmerpulse.domain.model.BmwValue
 import com.bimmerpulse.domain.model.DashboardLayout
 import com.bimmerpulse.domain.repository.DashboardLayoutRepository
@@ -115,6 +117,10 @@ class BimmerPulseApplication : Application() {
 
     val connectionSettingsRepository: ConnectionSettingsRepository by lazy {
         DataStoreConnectionSettingsRepository(settingsDataStore)
+    }
+
+    val unitSettingsRepository: UnitSettingsRepository by lazy {
+        DataStoreUnitSettingsRepository(settingsDataStore)
     }
 
     val scanProgressRepository: ScanProgressRepository by lazy { DataStoreScanProgressRepository(scanDataStore) }

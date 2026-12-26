@@ -55,6 +55,7 @@ import com.bimmerpulse.domain.model.DashboardLayout
 import com.bimmerpulse.domain.model.GaugeId
 import com.bimmerpulse.domain.model.GaugeItem
 import com.bimmerpulse.domain.model.GaugeStyle
+import com.bimmerpulse.ui.common.LocalUnits
 import sh.calvin.reorderable.ReorderableCollectionItemScope
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -250,7 +251,7 @@ private fun ReorderableCollectionItemScope.ShownGaugeRow(
     onStyle: (GaugeStyle) -> Unit,
     onRemove: () -> Unit
 ) {
-    val spec = item.id.spec
+    val spec = item.id.displaySpec(LocalUnits.current)
     Card(
         colors = CardDefaults.cardColors(containerColor = if (isDragging) Color(0xFF2A3A4A) else DashboardColors.card),
         elevation = CardDefaults.cardElevation(defaultElevation = if (isDragging) 8.dp else 0.dp),
@@ -305,7 +306,7 @@ private fun ReorderableCollectionItemScope.ShownGaugeRow(
 
 @Composable
 private fun HiddenGaugeRow(id: GaugeId, cost: String, onAdd: () -> Unit) {
-    val spec = id.spec
+    val spec = id.displaySpec(LocalUnits.current)
     Card(
         colors = CardDefaults.cardColors(containerColor = DashboardColors.card),
         shape = RoundedCornerShape(12.dp),

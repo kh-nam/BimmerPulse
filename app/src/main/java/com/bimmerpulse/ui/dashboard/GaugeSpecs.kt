@@ -10,6 +10,7 @@ import com.bimmerpulse.domain.model.GaugeItem
 import com.bimmerpulse.domain.model.GaugeStyle
 import com.bimmerpulse.domain.model.SensorMetrics
 import com.bimmerpulse.domain.model.SensorType
+import com.bimmerpulse.ui.common.LocalUnits
 
 /** How a [GaugeId] is shown: label, unit, scale and where its value comes from. */
 internal data class GaugeSpec(
@@ -157,7 +158,7 @@ internal fun Gauge(
     stale: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val spec = item.id.spec
+    val spec = item.id.displaySpec(LocalUnits.current)
     val value = spec.value(metrics)
     val level = spec.alertSensor?.let { DashboardAlerts.levelFor(alerts, it) }
     when (item.style) {

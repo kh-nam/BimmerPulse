@@ -67,6 +67,9 @@ import com.bimmerpulse.domain.model.DashboardAlert
 import com.bimmerpulse.domain.model.DashboardAlerts
 import com.bimmerpulse.domain.model.SensorMetrics
 import com.bimmerpulse.domain.model.StopReason
+import com.bimmerpulse.domain.model.UnitSettings
+import com.bimmerpulse.domain.model.formatTemperature
+import com.bimmerpulse.ui.common.LocalUnits
 import com.bimmerpulse.ui.connection.ConnectionViewModel
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -446,20 +449,27 @@ private fun AlertCard(alert: DashboardAlert, metrics: SensorMetrics) {
         Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(10.dp).background(color, CircleShape))
             Spacer(Modifier.width(10.dp))
-            Text(alertText(alert, metrics), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(alertText(alert, metrics, LocalUnits.current), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
 
-internal fun alertText(alert: DashboardAlert, metrics: SensorMetrics): String = when (alert.kind) {
+internal fun alertText(
+    alert: DashboardAlert,
+    metrics: SensorMetrics,
+    units: UnitSettings = UnitSettings()
+): String = when (alert.kind) {
     AlertKind.COOLANT_HOT ->
-        if (alert.level == AlertLevel.CRITICAL) "Coolant very hot: ${metrics.coolantTempC.format(0)} °C - stop safely"
-        else "Coolant hot: ${metrics.coolantTempC.format(0)} °C"
-    AlertKind.ENGINE_COLD -> "Engine warming up (coolant ${metrics.coolantTempC.format(0)} °C) - go easy"
+        if (alert.level == AlertLevel.CRITICAL) "Coolant very hot: ${coolantText(metrics, units)} - stop safely"
+        else "Coolant hot: ${coolantText(metrics, units)}"
+    AlertKind.ENGINE_COLD -> "Engine warming up (coolant ${coolantText(metrics, units)}) - go easy"
     AlertKind.HIGH_RPM_COLD_ENGINE -> "Engine is cold and revving high: ${metrics.rpm.format(0)} rpm"
     AlertKind.BATTERY_LOW -> "Battery voltage low: ${metrics.batteryVoltage.format(1)} V"
     AlertKind.BATTERY_HIGH -> "Battery voltage high: ${metrics.batteryVoltage.format(1)} V"
 }
+
+private fun coolantText(metrics: SensorMetrics, units: UnitSettings): String =
+    metrics.coolantTempC?.let(units::formatTemperature) ?: "--"
 
 /** "--" until a value is known; [grouping] adds a comma after the thousands (23,456.7). */
 internal fun Double?.format(decimals: Int, grouping: Boolean = false): String =

@@ -72,6 +72,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.bimmerpulse.data.drive.DriveChart
 import com.bimmerpulse.data.drive.DriveInfo
 import com.bimmerpulse.data.drive.DriveStore
+import com.bimmerpulse.data.drive.inUnits
+import com.bimmerpulse.ui.common.LocalUnits
 import com.bimmerpulse.ui.probe.shareFile
 import com.bimmerpulse.ui.settings.rememberLocationStatus
 import java.io.File
@@ -190,7 +192,9 @@ fun DriveDetailScreen(viewModel: DriveDetailViewModel, onBack: () -> Unit) {
         },
         containerColor = DarkBackground
     ) { padding ->
-        val charts = state.charts
+        // Converted here, on the screen: the view model and the stored samples stay in bar, °C, km/h and km.
+        val units = LocalUnits.current
+        val charts = remember(state.charts, units) { state.charts?.inUnits(units) }
         val window = Window(state.visibleStartMs, state.visibleEndMs)
         when {
             charts != null && charts.charts.isNotEmpty() -> Column(

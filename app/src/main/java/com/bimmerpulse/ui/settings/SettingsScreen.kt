@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bimmerpulse.data.drive.LocationAccess
 import com.bimmerpulse.domain.model.ConnectionState
+import com.bimmerpulse.ui.common.LocalUnits
 import com.bimmerpulse.ui.connection.ConnectionViewModel
 
 private val DarkBackground = Color(0xFF121212)
@@ -74,7 +75,8 @@ fun SettingsScreen(
     onOpenDiagnostics: () -> Unit,
     /** The registered car's name, or null if none. */
     carName: String?,
-    onOpenCarPicker: () -> Unit
+    onOpenCarPicker: () -> Unit,
+    onOpenUnits: () -> Unit
 ) {
     val isMockMode by viewModel.isMockMode.collectAsState()
     val connectionState by viewModel.connectionState.collectAsState()
@@ -84,6 +86,7 @@ fun SettingsScreen(
     val recordDrives by viewModel.recordDrivesEnabled.collectAsState()
     val lastAdapter by viewModel.lastAdapter.collectAsState()
     val retryTarget by viewModel.retryTarget.collectAsState()
+    val units = LocalUnits.current
     val context = LocalContext.current
     val version = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
@@ -212,6 +215,16 @@ fun SettingsScreen(
                         )
                     }
                     SettingsSwitch(checked = keepScreenOn, onCheckedChange = viewModel::setKeepScreenOn)
+                }
+            }
+
+            SettingsCard(onClick = onOpenUnits) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Units", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
+                        Text(text = units.summary(), fontSize = 12.sp, color = Color.Gray)
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Color.White)
                 }
             }
 
