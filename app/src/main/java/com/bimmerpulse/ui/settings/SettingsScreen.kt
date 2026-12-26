@@ -375,6 +375,6 @@ private fun SettingsCard(
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clip(shape).clickable(onClick = onClick) else Modifier)
     ) {
-        Column(modifier = Modifier.padding(16.dp), content = content)
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp), content = content)
     }
 }
