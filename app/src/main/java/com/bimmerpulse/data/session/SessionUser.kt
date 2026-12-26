@@ -5,6 +5,6 @@ enum class SessionUser {
     /** Dashboard polling (resets the adapter, then talks to the engine ECU by physical address). */
     DASHBOARD,
 
-    /** Diagnostics: manual commands, test console, DID scan, auto recon (may change headers and addresses). */
+    /** Diagnostics: manual commands, DID scan, auto recon (may change headers and addresses). */
     DIAGNOSTICS
 }

@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.bimmerpulse.data.datasource.ReadOnlyBluetoothDataSource
 import com.bimmerpulse.data.session.ObdSession
 import com.bimmerpulse.data.session.SessionUser
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
@@ -127,16 +126,6 @@ class ConnectionViewModelTest {
     }
 
     @Test
-    fun forbiddenTestCommand_isReportedInsteadOfCrashing() {
-        val vm = newViewModel(mockSource = ReadOnlyBluetoothDataSource(mock))
-
-        vm.sendTestCommand("2E1003AA")
-
-        assertTrue(vm.lastReceivedData.value.startsWith("Blocked"))
-        assertTrue(mock.sentCommands.isEmpty())
-    }
-
-    @Test
     fun connectWhileConnecting_isIgnored() {
         mock.state.value = ConnectionState.Connecting("mock-device")
 
@@ -159,46 +148,6 @@ class ConnectionViewModelTest {
         assertEquals(1, mock.connectCalls)
         assertEquals(0, real.connectCalls)
         assertTrue(viewModel.connectionState.value is ConnectionState.Connected)
-    }
-
-    @Test
-    fun sendTestCommand_goesToCurrentSource() {
-        viewModel.sendTestCommand("010C")
-
-        assertEquals(listOf("010C"), mock.sentCommands)
-        assertTrue(real.sentCommands.isEmpty())
-    }
-
-    @Test
-    fun testCommand_showsItsOwnResponse_notOtherTrafficOnTheLink() {
-        mock.responder = { if (it == "010C") "41 0C 1A F8\r\n>" else null }
-
-        viewModel.sendTestCommand("010C")
-        assertEquals("41 0C 1A F8\r\n>", viewModel.lastReceivedData.value)
-
-        // e.g. a dashboard polling answer: must not replace the console output
-        mock.data.tryEmit("41 0D 50\r\n>")
-        assertEquals("41 0C 1A F8\r\n>", viewModel.lastReceivedData.value)
-    }
-
-    @Test
-    fun testCommand_releasesTheSessionAfterwards() {
-        mock.responder = { "41 0C 1A F8\r\n>" }
-
-        viewModel.sendTestCommand("010C")
-
-        assertNull(viewModel.currentSession.activeUser.value)
-    }
-
-    @Test
-    fun testCommand_whileTheDashboardPolls_isRefusedWithoutSending() {
-        assertTrue(viewModel.currentSession.claim(SessionUser.DASHBOARD))
-
-        viewModel.sendTestCommand("010C")
-
-        assertTrue(mock.sentCommands.isEmpty())
-        assertTrue(viewModel.lastReceivedData.value.contains("dashboard"))
-        assertEquals(SessionUser.DASHBOARD, viewModel.currentSession.activeUser.value)
     }
 
     @Test
@@ -256,17 +205,6 @@ class ConnectionViewModelTest {
     }
 
     @Test
-    fun toggleMockMode_clearsLastReceivedData() {
-        mock.responder = { "OK\r\n>" }
-        viewModel.sendTestCommand("ATI")
-        assertEquals("OK\r\n>", viewModel.lastReceivedData.value)
-
-        viewModel.toggleMockMode(false)
-
-        assertEquals("", viewModel.lastReceivedData.value)
-    }
-
-    @Test
     fun afterToggle_oldSourceStateAndDataAreIgnored() {
         viewModel.toggleMockMode(false)
 
@@ -275,12 +213,6 @@ class ConnectionViewModelTest {
         mock.data.tryEmit("STALE\r\n>")
 
         assertTrue(viewModel.connectionState.value is ConnectionState.Disconnected)
-        assertEquals("", viewModel.lastReceivedData.value)
-
-        real.responder = { "41 0D 50\r\n>" }
-        viewModel.sendTestCommand("010D")
-        assertEquals(listOf("010D"), real.sentCommands)
-        assertEquals("41 0D 50\r\n>", viewModel.lastReceivedData.value)
     }
 
     @Test

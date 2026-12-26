@@ -12,8 +12,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -52,7 +50,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,8 +62,8 @@ private val DarkBackground = Color(0xFF121212)
 private val CardBackground = Color(0xFF1E1E1E)
 private val BmwBlue = Color(0xFF0066B1)
 
-/** Everything that is not needed while driving: mode, diagnostics, the test console and the app version. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/** Everything that is not needed while driving: mode, diagnostics and the app version. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     viewModel: ConnectionViewModel,
@@ -80,7 +77,6 @@ fun SettingsScreen(
 ) {
     val isMockMode by viewModel.isMockMode.collectAsState()
     val connectionState by viewModel.connectionState.collectAsState()
-    val lastReceivedData by viewModel.lastReceivedData.collectAsState()
     val autoConnect by viewModel.autoConnectEnabled.collectAsState()
     val keepScreenOn by viewModel.keepScreenOnEnabled.collectAsState()
     val recordDrives by viewModel.recordDrivesEnabled.collectAsState()
@@ -308,39 +304,6 @@ fun SettingsScreen(
                         Text("BMW scan, manual commands, and recorded logs to share", fontSize = 12.sp, color = Color.Gray)
                     }
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Color.White)
-                }
-            }
-
-            SettingsCard {
-                val connected = connectionState is ConnectionState.Connected
-                Text("OBD Test Console", fontWeight = FontWeight.Bold, color = Color.White)
-                if (!connected) {
-                    Text("Connect an OBD adapter first.", fontSize = 12.sp, color = Color.Gray)
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("RPM (010C)" to "010C", "Coolant (0105)" to "0105", "Trans (221003)" to "221003")
-                        .forEach { (label, command) ->
-                            Button(
-                                onClick = { viewModel.sendTestCommand(command) },
-                                enabled = connected,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = BmwBlue,
-                                    // The theme's disabled colors are meant for a light background and vanish here.
-                                    disabledContainerColor = BmwBlue.copy(alpha = 0.3f),
-                                    disabledContentColor = Color.White.copy(alpha = 0.5f)
-                                )
-                            ) { Text(label) }
-                        }
-                }
-                if (connected && lastReceivedData.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Received: $lastReceivedData",
-                        color = Color(0xFF81C784),
-                        fontSize = 13.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
                 }
             }
 

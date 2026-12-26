@@ -2,12 +2,10 @@ package com.bimmerpulse.ui.connection
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.bimmerpulse.data.filter.ForbiddenCommandException
 import com.bimmerpulse.data.session.ObdSession
 import com.bimmerpulse.data.session.SessionUser
 import com.bimmerpulse.data.trip.NoTripSession
 import com.bimmerpulse.data.trip.TripSessionControl
-import com.bimmerpulse.ui.common.sessionBusyMessage
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
 import com.bimmerpulse.domain.model.ConnectionSettings
 import com.bimmerpulse.domain.model.ConnectionState
@@ -32,7 +30,6 @@ class ConnectionViewModel(
     private val settingsRepository: ConnectionSettingsRepository,
     private val hasBluetoothPermission: () -> Boolean = { true },
     private val userDisconnect: UserDisconnectFlag = UserDisconnectFlag(),
-    private val testCommandTimeoutMs: Long = 3_000,
     /** The car trip session: it owns automatic attempts while it runs, and the link outlives the screen. */
     private val tripSession: TripSessionControl = NoTripSession
 ) : ViewModel() {
@@ -63,14 +60,6 @@ class ConnectionViewModel(
 
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
-
-    private val _lastReceivedData = MutableStateFlow("")
-
-    /**
-     * The answer to the last test console command (or why it was not sent). Only that answer: other traffic on
-     * the link (dashboard polling, diagnostics) is not shown here.
-     */
-    val lastReceivedData: StateFlow<String> = _lastReceivedData.asStateFlow()
 
     private val _autoConnectEnabled = MutableStateFlow(true)
     val autoConnectEnabled: StateFlow<Boolean> = _autoConnectEnabled.asStateFlow()
@@ -202,7 +191,6 @@ class ConnectionViewModel(
     private fun switchSource(isMock: Boolean) {
         _isMockMode.value = isMock
         _connectionState.value = ConnectionState.Disconnected
-        _lastReceivedData.value = ""
         updateRetryTarget()
         observeCurrentDataSource()
         refreshDevices()
@@ -298,26 +286,6 @@ class ConnectionViewModel(
         connectJob?.cancel()
         viewModelScope.launch {
             currentDataSource.disconnect()
-        }
-    }
-
-    fun sendTestCommand(command: String) {
-        viewModelScope.launch {
-            val session = currentSession
-            if (!session.claim(SessionUser.DIAGNOSTICS)) {
-                _lastReceivedData.value = sessionBusyMessage(session.activeUser.value)
-                return@launch
-            }
-            try {
-                // Through the session, so it can't interleave with diagnostics or polling.
-                val response = session.query(command, testCommandTimeoutMs)
-                // Ignore the answer if the mode was switched meanwhile: it belongs to the other source.
-                if (session === currentSession) _lastReceivedData.value = response ?: "(no response)"
-            } catch (e: ForbiddenCommandException) {
-                _lastReceivedData.value = "Blocked by the read-only whitelist: ${e.command}"
-            } finally {
-                session.release(SessionUser.DIAGNOSTICS)
-            }
         }
     }
 
