@@ -290,8 +290,8 @@ class BmwDriveReader(
 
         /**
          * (ecu, did) not read while driving. Experiment (2026-12-26): after the 13-frame answer of 18 DA65 the
-         * answers of the normal poll took twice as long (about 110 -> 220 ms) in both car logs. Remove it again if
-         * the gauges stay fast without it, or add other DIDs that do the same.
+         * answers of the normal poll took twice as long (about 110 -> 220 ms) in both car logs. Keep it out if the
+         * gauges stay fast without it; if they are still slow, put it back and look for the DID that does it (DB45 next).
          */
         val LEFT_OUT_DIDS = setOf("18" to "DA65")
 
