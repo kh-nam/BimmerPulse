@@ -225,14 +225,16 @@ fun SettingsScreen(
             }
 
             // Part of "Record drives": indented below it, and off with it (the route is a part of a recorded drive).
-            SettingsCard(modifier = Modifier.padding(start = 24.dp).alpha(if (recordDrives) 1f else 0.5f)) {
+            // Only lowering the permission (Change) stays on: it never depends on recording.
+            SettingsCard(modifier = Modifier.padding(start = 24.dp)) {
                 val row = locationAccessRow(locationAccess, locationStatus.value.serviceOn)
+                val offWithRecording = Modifier.alpha(if (recordDrives) 1f else 0.5f)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f).then(offWithRecording)) {
                         Text("Route recording", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
                         Text(
                             text = if (recordDrives) row.statusText else "Turn on Record drives to use this",
@@ -251,6 +253,7 @@ fun SettingsScreen(
                                 requestedAtMs = SystemClock.elapsedRealtime()
                                 locationRequest.launch(permission)
                             },
+                            modifier = offWithRecording,
                             enabled = recordDrives,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = BmwBlue,
@@ -264,6 +267,7 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Button(
                             onClick = { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
+                            modifier = offWithRecording,
                             enabled = recordDrives,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = BmwBlue,
@@ -272,8 +276,26 @@ fun SettingsScreen(
                             )
                         ) { Text("Turn on location") }
                     }
+                    if (row.showChangeButton) {
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Button(
+                            onClick = {
+                                // Apps cannot lower their own permission: the app info is where the user does it.
+                                context.startActivity(
+                                    Intent(
+                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        Uri.fromParts("package", context.packageName, null)
+                                    )
+                                )
+                                val connected = connectionState is ConnectionState.Connected
+                                Toast.makeText(context, changeLocationToast(recordDrives, connected), Toast.LENGTH_LONG)
+                                    .show()
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = BmwBlue)
+                        ) { Text("Change") }
+                    }
                 }
-                if ((row.showAllowButton || row.showLocationSettingsButton) && recordDrives) {
+                if (row.showChangeButton || ((row.showAllowButton || row.showLocationSettingsButton) && recordDrives)) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(text = row.explanation, fontSize = 12.sp, color = Color.Gray)
                 }

@@ -8,7 +8,9 @@ data class LocationAccessRow(
     val explanation: String,
     val showAllowButton: Boolean,
     /** A "Turn on location" button that opens the system's location settings. */
-    val showLocationSettingsButton: Boolean = false
+    val showLocationSettingsButton: Boolean = false,
+    /** A "Change" button that opens the app's system settings, to lower the permission from "all the time". */
+    val showChangeButton: Boolean = false
 )
 
 private const val WHY =
@@ -29,5 +31,21 @@ fun locationAccessRow(access: LocationAccess, locationServiceOn: Boolean = true)
         showAllowButton = false,
         showLocationSettingsButton = true
     )
-    else -> LocationAccessRow("Always on: every drive gets a map", "", false)
+    else -> LocationAccessRow(
+        "Always on: every drive gets a map",
+        "To turn it off or allow it only while the app is open, tap Change and open Permissions > Location.",
+        showAllowButton = false,
+        showChangeButton = true
+    )
 }
+
+/**
+ * The toast shown when Change opens the app info. [connected]: the adapter is connected, so with [recordDrives] a
+ * drive may be being recorded (taking a permission away closes the app).
+ */
+fun changeLocationToast(recordDrives: Boolean, connected: Boolean): String =
+    if (recordDrives && connected) {
+        "Changing it closes the app and ends the drive being recorded. Permissions > Location"
+    } else {
+        "Permissions > Location"
+    }
