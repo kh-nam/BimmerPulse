@@ -47,8 +47,24 @@ enum class GaugeId(
     COOLANT_2(listOf(ObdCommand.COOLANT_TEMP_SENSORS), GaugeStyle.TILE),
     INTAKE_1(listOf(ObdCommand.INTAKE_TEMP_SENSORS), GaugeStyle.TILE),
     INTAKE_2(listOf(ObdCommand.INTAKE_TEMP_SENSORS), GaugeStyle.TILE),
-    CATALYST_DOWNSTREAM(listOf(ObdCommand.CATALYST_TEMP_DOWNSTREAM), GaugeStyle.TILE)
+    CATALYST_DOWNSTREAM(listOf(ObdCommand.CATALYST_TEMP_DOWNSTREAM), GaugeStyle.TILE),
+
+    /** The four tires at once, laid out like the car's own tire screen. */
+    TIRES(emptyList(), GaugeStyle.TILE);
+
+    /** Every BMW value this gauge shows: [bmwValue] for a one-value gauge, all eight tire values for [TIRES]. */
+    val bmwValues: List<BmwValue>
+        get() = if (this == TIRES) TIRE_VALUES else listOfNotNull(bmwValue)
+
+    /** The styles this gauge can be shown in: [TIRES] has no arc to draw and is a tile only. */
+    val allowedStyles: Set<GaugeStyle>
+        get() = if (this == TIRES) setOf(GaugeStyle.TILE) else GaugeStyle.entries.toSet()
 }
+
+private val TIRE_VALUES = listOf(
+    BmwValue.TIRE_FRONT_LEFT, BmwValue.TIRE_FRONT_RIGHT, BmwValue.TIRE_REAR_LEFT, BmwValue.TIRE_REAR_RIGHT,
+    BmwValue.TIRE_TEMP_FRONT_LEFT, BmwValue.TIRE_TEMP_FRONT_RIGHT, BmwValue.TIRE_TEMP_REAR_LEFT, BmwValue.TIRE_TEMP_REAR_RIGHT
+)
 
 data class GaugeItem(val id: GaugeId, val style: GaugeStyle = id.defaultStyle)
 
@@ -86,8 +102,9 @@ data class DashboardLayout(val items: List<GaugeItem>) {
         return move(id, ids[to])
     }
 
+    /** A style the gauge cannot have ([GaugeId.allowedStyles]) leaves it as it is. */
     fun withStyle(id: GaugeId, style: GaugeStyle): DashboardLayout =
-        copy(items = items.map { if (it.id == id) it.copy(style = style) else it })
+        copy(items = items.map { if (it.id == id && style in id.allowedStyles) it.copy(style = style) else it })
 
     /**
      * What to poll for this layout: the PIDs of the shown gauges plus [ALERT_COMMANDS], in the order of
@@ -99,7 +116,7 @@ data class DashboardLayout(val items: List<GaugeItem>) {
     }
 
     /** The BMW values the gauges show. */
-    fun bmwValues(): Set<BmwValue> = items.mapNotNullTo(linkedSetOf()) { it.id.bmwValue }
+    fun bmwValues(): Set<BmwValue> = items.flatMapTo(linkedSetOf()) { it.id.bmwValues }
 
     /** Average adapter queries per polling cycle, given [ObdCommand.DASHBOARD_EVERY_NTH_CYCLE]. */
     fun averageQueriesPerCycle(): Double = pollCommands().sumOf { command ->
@@ -129,8 +146,8 @@ data class DashboardLayout(val items: List<GaugeItem>) {
 
         /**
          * Reads [encode]d text. Null (never saved) gives [DEFAULT]; "" is a layout the user emptied.
-         * Unknown ids (e.g. from a newer app version) and repeated ids are skipped; an unknown style falls
-         * back to the gauge's default style.
+         * Unknown ids (e.g. from a newer app version) and repeated ids are skipped; an unknown style, or one the
+         * gauge cannot have, falls back to the gauge's default style.
          */
         fun decode(text: String?): DashboardLayout {
             if (text == null) return DEFAULT
@@ -138,7 +155,7 @@ data class DashboardLayout(val items: List<GaugeItem>) {
                 .mapNotNull { entry ->
                     val parts = entry.trim().split(':')
                     val id = GaugeId.entries.firstOrNull { it.name == parts[0] } ?: return@mapNotNull null
-                    val style = GaugeStyle.entries.firstOrNull { it.name == parts.getOrNull(1) } ?: id.defaultStyle
+                    val style = id.allowedStyles.firstOrNull { it.name == parts.getOrNull(1) } ?: id.defaultStyle
                     GaugeItem(id, style)
                 }
                 .distinctBy { it.id }

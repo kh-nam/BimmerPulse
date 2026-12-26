@@ -217,7 +217,7 @@ private fun GaugeList(
 
 /** What adding [id] to [layout] costs, as shown in the Add gauge list. */
 internal fun addCostText(id: GaugeId, layout: DashboardLayout): String {
-    if (id.bmwValue != null) return "Read from the car's BMW systems about every ${BMW_GAUGE_REFRESH_TEXT}"
+    if (id.bmwValues.isNotEmpty()) return "Read from the car's BMW systems about every ${BMW_GAUGE_REFRESH_TEXT}"
     val extraPids = (layout.add(id).pollCommands() - layout.pollCommands().toSet()).size
     return if (extraPids == 0) {
         "No extra readings needed"
@@ -282,6 +282,8 @@ private fun ReorderableCollectionItemScope.ShownGaugeRow(
                     SegmentedButton(
                         selected = item.style == style,
                         onClick = { onStyle(style) },
+                        // A tile-only gauge (the tires) cannot be switched to an arc.
+                        enabled = style in item.id.allowedStyles,
                         shape = SegmentedButtonDefaults.itemShape(index, GaugeStyle.entries.size),
                         colors = SegmentedButtonDefaults.colors(
                             activeContainerColor = DashboardColors.bmwBlue,

@@ -41,7 +41,8 @@ class DashboardLayoutBmwTest {
 
     @Test
     fun the_bmw_gauges_come_before_the_newer_ones_in_the_natural_order() {
-        assertEquals(bmwGauges, GaugeId.entries.dropLast(newerGauges.size).takeLast(5))
+        // + 1: the Tires gauge comes at the very end, after the newer ones.
+        assertEquals(bmwGauges, GaugeId.entries.dropLast(newerGauges.size + 1).takeLast(5))
     }
 
     @Test
@@ -55,9 +56,10 @@ class DashboardLayoutBmwTest {
 
     @Test
     fun the_bmw_gauges_are_at_the_end_of_the_add_gauge_list_before_the_newer_ones() {
-        assertEquals(bmwGauges, DashboardLayout.DEFAULT.hidden.dropLast(newerGauges.size).takeLast(5))
+        // + 1: the Tires gauge comes at the very end, after the newer ones.
+        assertEquals(bmwGauges, DashboardLayout.DEFAULT.hidden.dropLast(newerGauges.size + 1).takeLast(5))
         assertTrue(bmwGauges.all { it in DashboardLayout.DEFAULT.hidden })
-        assertEquals(bmwGauges, DashboardLayout(emptyList()).hidden.dropLast(newerGauges.size).takeLast(5))
+        assertEquals(bmwGauges, DashboardLayout(emptyList()).hidden.dropLast(newerGauges.size + 1).takeLast(5))
     }
 
     // ---- editing ----

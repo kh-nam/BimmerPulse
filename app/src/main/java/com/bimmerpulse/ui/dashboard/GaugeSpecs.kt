@@ -138,6 +138,10 @@ internal val GaugeId.spec: GaugeSpec
             "Catalyst (downstream)", "°C", 0, 0.0, 1_000.0, checkedOnCar = false,
             note = "Exhaust temperature behind the catalytic converter"
         ) { it.catalystDownstreamTempC }
+        // Drawn by TiresTile from the per-wheel gauges; this spec only names it (editor, add list).
+        GaugeId.TIRES -> GaugeSpec(
+            "Tires", "", 0, 0.0, 1.0, note = "All four tires: pressure and temperature (BMW values)"
+        ) { null }
     }
 
 private fun tireSpec(label: String, note: String, value: BmwValue) = GaugeSpec(
@@ -158,6 +162,10 @@ internal fun Gauge(
     stale: Boolean,
     modifier: Modifier = Modifier
 ) {
+    if (item.id == GaugeId.TIRES) {
+        TiresTile(metrics, stale, modifier)
+        return
+    }
     val spec = item.id.displaySpec(LocalUnits.current)
     val value = spec.value(metrics)
     val level = spec.alertSensor?.let { DashboardAlerts.levelFor(alerts, it) }

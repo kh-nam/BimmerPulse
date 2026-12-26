@@ -43,7 +43,9 @@ class DashboardLayoutExtraPidsTest {
 
     @Test
     fun the_new_gauges_are_the_very_end_of_the_gauge_list_in_this_order() {
-        assertEquals(newGauges, GaugeId.entries.takeLast(7))
+        // Only the Tires gauge comes after them.
+        assertEquals(newGauges, GaugeId.entries.dropLast(1).takeLast(7))
+        assertEquals(GaugeId.TIRES, GaugeId.entries.last())
         assertEquals(GaugeId.entries.indexOf(GaugeId.TIRE_TEMP_RR) + 1, GaugeId.entries.indexOf(GaugeId.FUEL_RATE))
     }
 
@@ -67,8 +69,9 @@ class DashboardLayoutExtraPidsTest {
 
     @Test
     fun the_new_gauges_are_at_the_end_of_the_add_gauge_list() {
-        assertEquals(newGauges, DashboardLayout.DEFAULT.hidden.takeLast(7))
-        assertEquals(newGauges, DashboardLayout(emptyList()).hidden.takeLast(7))
+        // Only the Tires gauge comes after them.
+        assertEquals(newGauges, DashboardLayout.DEFAULT.hidden.dropLast(1).takeLast(7))
+        assertEquals(newGauges, DashboardLayout(emptyList()).hidden.dropLast(1).takeLast(7))
     }
 
     @Test

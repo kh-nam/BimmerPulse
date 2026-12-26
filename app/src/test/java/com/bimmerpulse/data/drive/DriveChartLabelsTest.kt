@@ -84,7 +84,8 @@ class DriveChartLabelsTest {
 
     @Test
     fun every_gauge_is_either_mapped_to_a_signal_or_boost() {
-        val covered = cases.map { it.gauge }.toSet() + GaugeId.BOOST + noChartGauges
+        // The Tires tile shows the tire pressure and tire temperature lines, which already have their charts.
+        val covered = cases.map { it.gauge }.toSet() + GaugeId.BOOST + noChartGauges + GaugeId.TIRES
 
         assertEquals(
             "a new gauge needs a decision here: ${GaugeId.values().toSet() - covered}",
