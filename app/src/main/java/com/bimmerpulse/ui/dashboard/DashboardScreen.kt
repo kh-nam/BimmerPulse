@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,14 +21,13 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.MoreVert
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
-import com.bimmerpulse.domain.model.GaugeId
-import com.bimmerpulse.domain.model.GaugeStyle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -56,7 +56,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -170,69 +169,79 @@ fun DashboardContent(
         },
         containerColor = DashboardColors.background
     ) { padding ->
-        LazyVerticalGrid(
-            columns = DashboardGridCells,
-            modifier = Modifier
+        BoxWithConstraints(
+            Modifier
                 .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(padding)
         ) {
-            if (bannerActions != null) {
-                item(key = "connection", span = { GridItemSpan(maxLineSpan) }) {
-                    ConnectionBanner(connection, retryTarget, bannerActions, onConnectionAction)
+            val columns = dashboardColumns((maxWidth - GRID_SIDE_PADDING * 2).value)
+            val cells = remember(state.layout.items, columns) { dashboardCells(state.layout.items, columns) }
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(columns),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = GRID_SIDE_PADDING, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (bannerActions != null) {
+                    item(key = "connection", span = { GridItemSpan(maxLineSpan) }) {
+                        ConnectionBanner(connection, retryTarget, bannerActions, onConnectionAction)
+                    }
+                } else if (banner != null) {
+                    item(key = "banner", span = { GridItemSpan(maxLineSpan) }) {
+                        StatusBanner(
+                            state.status,
+                            banner,
+                            onRetry = onRetry,
+                            onChangeAdapter = { onConnectionAction(ConnectionAction.CHANGE_ADAPTER) }
+                        )
+                    }
                 }
-            } else if (banner != null) {
-                item(key = "banner", span = { GridItemSpan(maxLineSpan) }) {
-                    StatusBanner(
-                        state.status,
-                        banner,
-                        onRetry = onRetry,
-                        onChangeAdapter = { onConnectionAction(ConnectionAction.CHANGE_ADAPTER) }
-                    )
+                // Gauges and tiles keep to rows of their own: an empty filler ends a row where the size changes.
+                itemsIndexed(
+                    cells,
+                    key = { index, cell ->
+                        when (cell) {
+                            is DashboardCell.Gauge -> cell.item.id.name
+                            is DashboardCell.Filler -> "filler-$index"
+                        }
+                    },
+                    span = { _, cell -> GridItemSpan(cell.span) }
+                ) { _, cell ->
+                    when (cell) {
+                        is DashboardCell.Gauge ->
+                            Gauge(cell.item, metrics, state.alerts, stale, modifier = Modifier.animateItem())
+                        is DashboardCell.Filler -> Spacer(Modifier)
+                    }
                 }
-            }
-            items(
-                state.layout.items,
-                key = { it.id.name },
-                span = {
-                    // The tires tile has eight values: it takes the place of an arc gauge.
-                    val wide = it.style == GaugeStyle.ARC || it.id == GaugeId.TIRES
-                    GridItemSpan(if (wide) ARC_SPAN else TILE_SPAN)
+                if (state.layout.items.isEmpty()) {
+                    item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                        Text(
+                            text = "No gauges. Add some with \"Edit layout\" in the menu.",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(vertical = 24.dp)
+                        )
+                    }
                 }
-            ) { item ->
-                Gauge(item, metrics, state.alerts, stale, modifier = Modifier.animateItem())
-            }
-            if (state.layout.items.isEmpty()) {
-                item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                // Below the gauges: alerts coming and going never move a gauge, and the top of the screen stays for
+                // the gauges. The gauge of an alerting sensor is colored too, so an alert is seen without scrolling.
+                items(state.alerts, key = { "alert-${it.kind}" }, span = { GridItemSpan(maxLineSpan) }) {
+                    AlertCard(it, metrics)
+                }
+                item(key = "footer", span = { GridItemSpan(maxLineSpan) }) {
                     Text(
-                        text = "No gauges. Add some with \"Edit layout\" in the menu.",
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        modifier = Modifier.padding(vertical = 24.dp)
+                        text = "Live readings from your car's engine.",
+                        color = DashboardColors.label,
+                        fontSize = 11.sp
                     )
                 }
-            }
-            // Below the gauges: alerts coming and going never move a gauge, and the top of the screen stays for
-            // the gauges. The gauge of an alerting sensor is colored too, so an alert is seen without scrolling.
-            items(state.alerts, key = { "alert-${it.kind}" }, span = { GridItemSpan(maxLineSpan) }) {
-                AlertCard(it, metrics)
-            }
-            item(key = "footer", span = { GridItemSpan(maxLineSpan) }) {
-                Text(
-                    text = "Live readings from your car's engine.",
-                    color = DashboardColors.label,
-                    fontSize = 11.sp
-                )
             }
         }
     }
 }
 
-/** Spans in [DashboardGridCells] columns: on a phone in portrait an arc gauge takes half the width, a tile a third. */
-private const val ARC_SPAN = 3
-private const val TILE_SPAN = 2
+private val GRID_SIDE_PADDING = 12.dp
 
 /** Columns per ~[GRID_STEP_DP] of width; a multiple of both spans, so rows of arcs and of tiles pack without gaps. */
 private const val COLUMNS_PER_STEP = 6
@@ -245,13 +254,6 @@ private const val GRID_STEP_DP = 400f
  */
 internal fun dashboardColumns(widthDp: Float): Int =
     COLUMNS_PER_STEP * maxOf(1, (widthDp / GRID_STEP_DP).roundToInt())
-
-private object DashboardGridCells : GridCells {
-    override fun Density.calculateCrossAxisCellSizes(availableSize: Int, spacing: Int): List<Int> {
-        val columns = dashboardColumns(availableSize.toDp().value)
-        return with(GridCells.Fixed(columns)) { calculateCrossAxisCellSizes(availableSize, spacing) }
-    }
-}
 
 /** Adapter and polling state in one; its menu has what can be done about the link. */
 @Composable
