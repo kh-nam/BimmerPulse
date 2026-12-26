@@ -151,8 +151,8 @@ fun DashboardContent(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("BimmerPulse", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Color.White, maxLines = 1)
                         if (isMockMode) {
-                            Spacer(Modifier.width(8.dp))
-                            Text("MOCK", fontSize = 11.sp, color = DashboardColors.warning)
+                            Spacer(Modifier.width(4.dp))
+                            Text("MOCK", fontSize = 10.sp, color = DashboardColors.warning, maxLines = 1, softWrap = false)
                         }
                     }
                 },
