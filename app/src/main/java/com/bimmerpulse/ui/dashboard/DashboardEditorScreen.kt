@@ -291,7 +291,12 @@ private fun ReorderableCollectionItemScope.ShownGaugeRow(
                             activeBorderColor = DashboardColors.bmwBlue,
                             inactiveContainerColor = DashboardColors.card,
                             inactiveContentColor = DashboardColors.label,
-                            inactiveBorderColor = DashboardColors.track
+                            inactiveBorderColor = DashboardColors.track,
+                            // The Material defaults give an unavailable choice a light fill that stands out more
+                            // than the chosen one; here it is an unchosen one with faded text.
+                            disabledInactiveContainerColor = DashboardColors.card,
+                            disabledInactiveContentColor = DashboardColors.label.copy(alpha = 0.35f),
+                            disabledInactiveBorderColor = DashboardColors.track
                         ),
                         icon = {}
                     ) {
@@ -341,7 +346,8 @@ private fun GaugeDescription(spec: GaugeSpec) {
 private fun DashboardEditorPreview() {
     DashboardEditorContent(
         layout = DashboardLayout.DEFAULT.remove(GaugeId.LOAD).withStyle(GaugeId.SPEED, GaugeStyle.TILE)
-            .add(GaugeId.INTAKE_AIR).add(GaugeId.CATALYST),
+            .add(GaugeId.INTAKE_AIR).add(GaugeId.CATALYST)
+            .add(GaugeId.TIRES).move(GaugeId.TIRES, GaugeId.SPEED), // a tile-only gauge near the top
         onBack = {}, onMoveWhileDragging = { _, _ -> }, onDragFinished = {}, onShift = { _, _ -> },
         onStyle = { _, _ -> }, onRemove = {}, onAdd = {}, onReset = {}
     )

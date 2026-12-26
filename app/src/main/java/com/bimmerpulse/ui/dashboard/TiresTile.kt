@@ -1,15 +1,10 @@
 package com.bimmerpulse.ui.dashboard
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -18,11 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -70,8 +61,8 @@ private val CORNERS = listOf(
 )
 
 /**
- * The four tires laid out like the car's own tire screen: the car seen from above with the front at the top, and
- * at each wheel its pressure (large) over its temperature.
+ * The four tires in a tile as wide as the others: the wheels where they are on the car (front on top, left on the
+ * left), each its pressure over its name and temperature, and the units at the bottom like the other tiles.
  */
 @Composable
 internal fun TiresTile(metrics: SensorMetrics, stale: Boolean, modifier: Modifier = Modifier) {
@@ -89,114 +80,71 @@ internal fun TiresTile(metrics: SensorMetrics, stale: Boolean, modifier: Modifie
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Text(text = label, color = DashboardColors.label, fontSize = 12.sp)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().height(TILE_HEIGHT_DP.dp)
-            ) {
-                // Left wheels next to the left side of the car, right wheels next to the right side.
-                WheelColumn(corners[0], corners[2], Alignment.End, Modifier.weight(1f))
-                CarFromAbove(Modifier.width(CAR_WIDTH_DP.dp).fillMaxHeight().padding(horizontal = 10.dp))
-                WheelColumn(corners[1], corners[3], Alignment.Start, Modifier.weight(1f))
-            }
-        }
-    }
-}
-
-@Composable
-private fun WheelColumn(front: TireCorner, rear: TireCorner, alignment: Alignment.Horizontal, modifier: Modifier) {
-    Column(
-        horizontalAlignment = alignment,
-        verticalArrangement = Arrangement.SpaceBetween,
-        modifier = modifier.fillMaxHeight().padding(vertical = 6.dp)
-    ) {
-        WheelValues(front, alignment)
-        WheelValues(rear, alignment)
-    }
-}
-
-@Composable
-private fun WheelValues(corner: TireCorner, alignment: Alignment.Horizontal) {
-    Column(horizontalAlignment = alignment) {
-        Row(verticalAlignment = Alignment.Bottom) {
+            WheelRow(corners[0], corners[1])
+            WheelRow(corners[2], corners[3], Modifier.padding(top = 4.dp))
             Text(
-                text = corner.pressure,
-                color = Color.White,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace
-            )
-            Text(
-                text = " ${corner.pressureUnit}",
+                text = "${corners[0].pressureUnit} · ${corners[0].temperatureUnit}",
                 color = DashboardColors.label,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(bottom = 3.dp)
+                fontSize = 11.sp
             )
         }
+    }
+}
+
+@Composable
+private fun WheelRow(left: TireCorner, right: TireCorner, modifier: Modifier = Modifier) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = modifier.fillMaxWidth()) {
+        Wheel(left, Modifier.weight(1f))
+        Wheel(right, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun Wheel(corner: TireCorner, modifier: Modifier) {
+    Column(modifier) {
         Text(
-            text = "${corner.temperature} ${corner.temperatureUnit}",
+            text = corner.pressure,
             color = Color.White,
             fontSize = 15.sp,
-            fontFamily = FontFamily.Monospace
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1
         )
-    }
-}
-
-/** A plain top view of a car, front at the top, with its four wheels at the corners where their values are. */
-@Composable
-private fun CarFromAbove(modifier: Modifier) {
-    Box(modifier) {
-        Canvas(Modifier.matchParentSize()) {
-            val w = size.width
-            val h = size.height
-            // Wheels first, so that the body covers their inner half.
-            val wheel = Size(w * 0.16f, h * 0.17f)
-            for (y in listOf(h * 0.14f, h * 0.70f)) {
-                for (x in listOf(w * 0.02f, w * 0.98f - wheel.width)) {
-                    drawRoundRect(WheelColor, Offset(x, y), wheel, CornerRadius(w * 0.04f))
-                }
-            }
-            drawPart(BodyColor, 0.10f, 0.02f, 0.90f, 0.98f, radius = 0.28f)
-            drawPart(GlassColor, 0.20f, 0.27f, 0.80f, 0.42f, radius = 0.10f) // windscreen
-            drawPart(RoofColor, 0.22f, 0.42f, 0.78f, 0.72f, radius = 0.06f)
-            drawPart(GlassColor, 0.24f, 0.72f, 0.76f, 0.82f, radius = 0.08f) // rear window
-            // Mirrors.
-            drawPart(BodyColor, 0.00f, 0.30f, 0.12f, 0.34f, radius = 0.03f)
-            drawPart(BodyColor, 0.88f, 0.30f, 1.00f, 0.34f, radius = 0.03f)
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(text = corner.wheel, color = DashboardColors.label, fontSize = 10.sp, maxLines = 1)
+            // The unit is at the bottom of the tile; the degree sign alone says it is a temperature.
+            Text(
+                text = if (corner.temperature == MISSING) " $MISSING" else " ${corner.temperature}°",
+                color = Color.White,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1
+            )
         }
     }
 }
 
-/** A rounded rectangle given as fractions of the canvas (left, top, right, bottom; the radius of the width). */
-private fun DrawScope.drawPart(color: Color, left: Float, top: Float, right: Float, bottom: Float, radius: Float) {
-    val w = size.width
-    val h = size.height
-    drawRoundRect(
-        color = color,
-        topLeft = Offset(left * w, top * h),
-        size = Size((right - left) * w, (bottom - top) * h),
-        cornerRadius = CornerRadius(radius * w)
-    )
-}
+/** What [format] gives without a value. */
+private const val MISSING = "--"
 
-private const val TILE_HEIGHT_DP = 150
-private const val CAR_WIDTH_DP = 92
-private val BodyColor = Color(0xFFC9CED4)
-private val RoofColor = Color(0xFFB4BAC1)
-private val GlassColor = Color(0xFF2C3642)
-private val WheelColor = Color(0xFF0B0B0B)
-
-@Preview(widthDp = 380, backgroundColor = 0xFF121212, showBackground = true)
+/** A row of three tiles on a 360 dp wide phone, the narrowest common width, to see that the tile fits. */
+@Preview(widthDp = 360, backgroundColor = 0xFF121212, showBackground = true)
 @Composable
 private fun TiresTilePreview() {
-    TiresTile(
-        metrics = SensorMetrics(
-            bmwValues = mapOf(
-                BmwValue.TIRE_FRONT_LEFT to 2.62, BmwValue.TIRE_FRONT_RIGHT to 2.62,
-                BmwValue.TIRE_REAR_LEFT to 2.62, BmwValue.TIRE_REAR_RIGHT to 2.55,
-                BmwValue.TIRE_TEMP_FRONT_LEFT to 18.0, BmwValue.TIRE_TEMP_FRONT_RIGHT to 18.0,
-                BmwValue.TIRE_TEMP_REAR_LEFT to 16.0
-            )
-        ),
-        stale = false
-    )
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(12.dp)) {
+        ValueTile(label = "Battery", valueText = "14.1", unit = "V", modifier = Modifier.weight(1f))
+        TiresTile(
+            metrics = SensorMetrics(
+                bmwValues = mapOf(
+                    BmwValue.TIRE_FRONT_LEFT to 2.62, BmwValue.TIRE_FRONT_RIGHT to 2.62,
+                    BmwValue.TIRE_REAR_LEFT to 2.62, BmwValue.TIRE_REAR_RIGHT to 2.55,
+                    BmwValue.TIRE_TEMP_FRONT_LEFT to 18.0, BmwValue.TIRE_TEMP_FRONT_RIGHT to 18.0,
+                    BmwValue.TIRE_TEMP_REAR_LEFT to 16.0
+                )
+            ),
+            stale = false,
+            modifier = Modifier.weight(1f)
+        )
+        ValueTile(label = "Outside", valueText = "4", unit = "°C", modifier = Modifier.weight(1f))
+    }
 }
