@@ -282,7 +282,7 @@ private fun ReorderableCollectionItemScope.ShownGaugeRow(
                     SegmentedButton(
                         selected = item.style == style,
                         onClick = { onStyle(style) },
-                        // A tile-only gauge (the tires) cannot be switched to an arc.
+                        // A gauge-only item (the tires) cannot be switched to a tile.
                         enabled = style in item.id.allowedStyles,
                         shape = SegmentedButtonDefaults.itemShape(index, GaugeStyle.entries.size),
                         colors = SegmentedButtonDefaults.colors(
@@ -347,7 +347,7 @@ private fun DashboardEditorPreview() {
     DashboardEditorContent(
         layout = DashboardLayout.DEFAULT.remove(GaugeId.LOAD).withStyle(GaugeId.SPEED, GaugeStyle.TILE)
             .add(GaugeId.INTAKE_AIR).add(GaugeId.CATALYST)
-            .add(GaugeId.TIRES).move(GaugeId.TIRES, GaugeId.SPEED), // a tile-only gauge near the top
+            .add(GaugeId.TIRES).move(GaugeId.TIRES, GaugeId.SPEED), // a gauge-only item near the top
         onBack = {}, onMoveWhileDragging = { _, _ -> }, onDragFinished = {}, onShift = { _, _ -> },
         onStyle = { _, _ -> }, onRemove = {}, onAdd = {}, onReset = {}
     )

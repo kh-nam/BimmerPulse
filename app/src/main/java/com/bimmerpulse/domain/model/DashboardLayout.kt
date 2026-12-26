@@ -50,15 +50,18 @@ enum class GaugeId(
     CATALYST_DOWNSTREAM(listOf(ObdCommand.CATALYST_TEMP_DOWNSTREAM), GaugeStyle.TILE),
 
     /** The four tires at once, laid out like the car's own tire screen. */
-    TIRES(emptyList(), GaugeStyle.TILE);
+    TIRES(emptyList(), GaugeStyle.ARC);
 
     /** Every BMW value this gauge shows: [bmwValue] for a one-value gauge, all eight tire values for [TIRES]. */
     val bmwValues: List<BmwValue>
         get() = if (this == TIRES) TIRE_VALUES else listOfNotNull(bmwValue)
 
-    /** The styles this gauge can be shown in: [TIRES] has no arc to draw and is a tile only. */
+    /**
+     * The styles this gauge can be shown in: [TIRES] has eight values and needs the room of a gauge, so it is
+     * a gauge only (it draws no arc, but a gauge is the size it takes on the dashboard).
+     */
     val allowedStyles: Set<GaugeStyle>
-        get() = if (this == TIRES) setOf(GaugeStyle.TILE) else GaugeStyle.entries.toSet()
+        get() = if (this == TIRES) setOf(GaugeStyle.ARC) else GaugeStyle.entries.toSet()
 }
 
 private val TIRE_VALUES = listOf(

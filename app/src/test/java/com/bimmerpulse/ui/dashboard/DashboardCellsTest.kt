@@ -9,7 +9,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 /**
- * Gauge-size items (ARC style, or TIRES in any style) span 3 columns, tile-size items span 2.
+ * Gauge-size items (ARC style) span 3 columns, tile-size items (TILE style) span 2; the size depends on the style only.
  * A row holds only one size kind; a kind change starts a new row and the rest of the previous row is a Filler.
  */
 class DashboardCellsTest {
@@ -27,7 +27,7 @@ class DashboardCellsTest {
         val rpm = arc(GaugeId.RPM)
         val oil = arc(GaugeId.OIL_TEMP)
         val coolant = arc(GaugeId.COOLANT)
-        val tires = GaugeItem(GaugeId.TIRES, GaugeStyle.TILE)
+        val tires = GaugeItem(GaugeId.TIRES)
         val load = tile(GaugeId.LOAD)
         val battery = tile(GaugeId.BATTERY)
         val throttle = tile(GaugeId.THROTTLE)
@@ -107,7 +107,7 @@ class DashboardCellsTest {
     @Test
     fun tires_is_gauge_size_and_shares_a_row_with_arc_gauges() {
         val a = arc(GaugeId.SPEED)
-        val tires = GaugeItem(GaugeId.TIRES, GaugeStyle.TILE)
+        val tires = GaugeItem(GaugeId.TIRES)
         assertEquals(
             "An arc gauge and Tires should share one row with no filler",
             listOf(g(a, 3), g(tires, 3)),
@@ -117,7 +117,7 @@ class DashboardCellsTest {
 
     @Test
     fun tires_followed_by_a_tile_leaves_the_rest_of_its_row_empty() {
-        val tires = GaugeItem(GaugeId.TIRES, GaugeStyle.TILE)
+        val tires = GaugeItem(GaugeId.TIRES)
         val t = tile(GaugeId.LOAD)
         assertEquals(
             "Tires is gauge-size, so a tile after it should start a new row",
@@ -129,11 +129,29 @@ class DashboardCellsTest {
     @Test
     fun tile_then_tires_leaves_the_rest_of_the_tile_row_empty() {
         val t = tile(GaugeId.LOAD)
-        val tires = GaugeItem(GaugeId.TIRES, GaugeStyle.TILE)
+        val tires = GaugeItem(GaugeId.TIRES)
         assertEquals(
             "Tires is gauge-size, so it should not share a row with a tile",
             listOf(g(t, 2), DashboardCell.Filler(4), g(tires, 3)),
             dashboardCells(listOf(t, tires), 6)
+        )
+    }
+
+    @Test
+    fun tires_has_no_special_case_it_is_gauge_size_because_its_style_is_arc() {
+        val speedTile = tile(GaugeId.SPEED)
+        val tires = GaugeItem(GaugeId.TIRES)
+        assertEquals("Tires defaults to the ARC style", GaugeStyle.ARC, tires.style)
+        assertEquals(
+            "A tile-style item then Tires: Tires is gauge-size, so it starts a new row",
+            listOf(g(speedTile, 2), DashboardCell.Filler(4), g(tires, 3)),
+            dashboardCells(listOf(speedTile, tires), 6)
+        )
+        val other = arc(GaugeId.RPM)
+        assertEquals(
+            "Tires and another ARC item share one row",
+            listOf(g(tires, 3), g(other, 3)),
+            dashboardCells(listOf(tires, other), 6)
         )
     }
 
@@ -256,7 +274,7 @@ class DashboardCellsTest {
     private fun tile(id: GaugeId) = GaugeItem(id, GaugeStyle.TILE)
     private fun g(item: GaugeItem, span: Int) = DashboardCell.Gauge(item, span)
 
-    private fun isGaugeSize(item: GaugeItem) = item.style == GaugeStyle.ARC || item.id == GaugeId.TIRES
+    private fun isGaugeSize(item: GaugeItem) = item.style == GaugeStyle.ARC
 
     /** Bit i of [mask] set = item i is gauge-size. With [useTires], the first gauge-size item is TIRES. */
     private fun buildItems(
@@ -273,7 +291,7 @@ class DashboardCellsTest {
             if (mask and (1 shl i) != 0) {
                 if (useTires && !tiresUsed) {
                     tiresUsed = true
-                    GaugeItem(GaugeId.TIRES, GaugeStyle.TILE)
+                    GaugeItem(GaugeId.TIRES, GaugeStyle.ARC)
                 } else {
                     arc(gaugePool[nextGauge++])
                 }

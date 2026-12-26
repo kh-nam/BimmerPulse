@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The "Tires" gauge: one tile with the pressure and temperature of all four wheels. */
+/** The "Tires" gauge: one gauge-size item with the pressure and temperature of all four wheels. */
 class DashboardLayoutTiresTest {
 
     private val pressures = listOf(
@@ -84,7 +84,7 @@ class DashboardLayoutTiresTest {
         val added = layout(GaugeId.RPM, GaugeId.SPEED).add(GaugeId.TIRES)
 
         assertEquals(listOf(GaugeId.RPM, GaugeId.SPEED, GaugeId.TIRES), added.ids)
-        assertEquals(GaugeStyle.TILE, added.items.last().style)
+        assertEquals(GaugeStyle.ARC, added.items.last().style)
         assertEquals(added, added.add(GaugeId.TIRES))
         assertFalse(GaugeId.TIRES in added.hidden)
         assertEquals(listOf(GaugeId.TIRES, GaugeId.RPM, GaugeId.SPEED), added.move(GaugeId.TIRES, GaugeId.RPM).ids)
@@ -194,13 +194,13 @@ class DashboardLayoutTiresTest {
         assertEquals(empty.estimatedCycleMs(), layout(GaugeId.TIRES).estimatedCycleMs())
     }
 
-    // ---- 6. tile only ----
+    // ---- 6. gauge style only ----
 
     @Test
-    fun tires_can_only_be_a_tile() {
-        assertEquals(setOf(GaugeStyle.TILE), GaugeId.TIRES.allowedStyles)
-        assertEquals(GaugeStyle.TILE, GaugeId.TIRES.defaultStyle)
-        assertEquals(GaugeStyle.TILE, GaugeItem(GaugeId.TIRES).style)
+    fun tires_can_only_be_a_gauge() {
+        assertEquals(setOf(GaugeStyle.ARC), GaugeId.TIRES.allowedStyles)
+        assertEquals(GaugeStyle.ARC, GaugeId.TIRES.defaultStyle)
+        assertEquals(GaugeStyle.ARC, GaugeItem(GaugeId.TIRES).style)
     }
 
     @Test
@@ -216,14 +216,24 @@ class DashboardLayoutTiresTest {
     }
 
     @Test
-    fun switching_tires_to_a_gauge_keeps_it_a_tile() {
+    fun switching_tires_to_a_tile_keeps_it_a_gauge() {
+        val base = layout(GaugeId.RPM, GaugeId.TIRES, GaugeId.LOAD)
+
+        val switched = base.withStyle(GaugeId.TIRES, GaugeStyle.TILE)
+
+        assertEquals(GaugeItem(GaugeId.TIRES, GaugeStyle.ARC), switched.items[1])
+        assertEquals(base.ids, switched.ids)
+        assertEquals(base, switched)
+    }
+
+    @Test
+    fun switching_tires_to_a_gauge_leaves_it_unchanged() {
         val base = layout(GaugeId.RPM, GaugeId.TIRES, GaugeId.LOAD)
 
         val switched = base.withStyle(GaugeId.TIRES, GaugeStyle.ARC)
 
-        assertEquals(GaugeItem(GaugeId.TIRES, GaugeStyle.TILE), switched.items[1])
-        assertEquals(base.ids, switched.ids)
-        assertEquals(GaugeItem(GaugeId.TIRES, GaugeStyle.TILE), base.withStyle(GaugeId.TIRES, GaugeStyle.TILE).items[1])
+        assertEquals(GaugeItem(GaugeId.TIRES, GaugeStyle.ARC), switched.items[1])
+        assertEquals(base, switched)
     }
 
     @Test
@@ -233,7 +243,7 @@ class DashboardLayoutTiresTest {
         val arcs = base.withStyle(GaugeId.LOAD, GaugeStyle.ARC).withStyle(GaugeId.TIRE_FL, GaugeStyle.ARC)
         assertEquals(GaugeStyle.ARC, arcs.items[2].style)
         assertEquals(GaugeStyle.ARC, arcs.items[3].style)
-        assertEquals(GaugeStyle.TILE, arcs.items[1].style)
+        assertEquals(GaugeStyle.ARC, arcs.items[1].style)
 
         assertEquals(GaugeStyle.TILE, base.withStyle(GaugeId.RPM, GaugeStyle.TILE).items[0].style)
         assertEquals(GaugeStyle.ARC, base.withStyle(GaugeId.RPM, GaugeStyle.TILE).withStyle(GaugeId.RPM, GaugeStyle.ARC).items[0].style)
@@ -248,45 +258,46 @@ class DashboardLayoutTiresTest {
     }
 
     @Test
-    fun a_saved_tires_gauge_is_read_as_a_tile_whatever_style_was_saved() {
-        assertEquals(listOf(GaugeItem(GaugeId.TIRES, GaugeStyle.TILE)), DashboardLayout.decode("TIRES:ARC").items)
-        assertEquals(listOf(GaugeItem(GaugeId.TIRES, GaugeStyle.TILE)), DashboardLayout.decode("TIRES:TILE").items)
-        assertEquals(listOf(GaugeItem(GaugeId.TIRES, GaugeStyle.TILE)), DashboardLayout.decode("TIRES").items)
-        assertEquals(listOf(GaugeItem(GaugeId.TIRES, GaugeStyle.TILE)), DashboardLayout.decode("TIRES:BOGUS").items)
+    fun a_saved_tires_gauge_is_read_as_a_gauge_whatever_style_was_saved() {
+        assertEquals(listOf(GaugeItem(GaugeId.TIRES, GaugeStyle.ARC)), DashboardLayout.decode("TIRES:ARC").items)
+        assertEquals(listOf(GaugeItem(GaugeId.TIRES, GaugeStyle.ARC)), DashboardLayout.decode("TIRES:TILE").items)
+        assertEquals(listOf(GaugeItem(GaugeId.TIRES, GaugeStyle.ARC)), DashboardLayout.decode("TIRES").items)
+        assertEquals(listOf(GaugeItem(GaugeId.TIRES, GaugeStyle.ARC)), DashboardLayout.decode("TIRES:BOGUS").items)
     }
 
     @Test
-    fun decoding_tires_as_a_tile_leaves_the_other_gauges_styles_alone() {
-        val decoded = DashboardLayout.decode("RPM:ARC,TIRES:ARC,LOAD:ARC,TIRE_FL:ARC")
+    fun decoding_tires_as_a_gauge_leaves_the_other_gauges_styles_and_order_alone() {
+        val decoded = DashboardLayout.decode("RPM:ARC,TIRES:TILE,LOAD:TILE,TIRE_FL:ARC")
 
         assertEquals(
             listOf(
-                GaugeItem(GaugeId.RPM, GaugeStyle.ARC), GaugeItem(GaugeId.TIRES, GaugeStyle.TILE),
-                GaugeItem(GaugeId.LOAD, GaugeStyle.ARC), GaugeItem(GaugeId.TIRE_FL, GaugeStyle.ARC)
+                GaugeItem(GaugeId.RPM, GaugeStyle.ARC), GaugeItem(GaugeId.TIRES, GaugeStyle.ARC),
+                GaugeItem(GaugeId.LOAD, GaugeStyle.TILE), GaugeItem(GaugeId.TIRE_FL, GaugeStyle.ARC)
             ),
             decoded.items
         )
     }
 
     @Test
-    fun tires_survives_encode_and_decode_as_a_tile() {
+    fun tires_survives_encode_and_decode_as_a_gauge() {
         val original = layout(GaugeId.RPM, GaugeId.TIRES).withStyle(GaugeId.RPM, GaugeStyle.ARC)
 
         val encoded = original.encode()
 
-        assertTrue(encoded, encoded.contains("TIRES:TILE"))
-        assertFalse(encoded, encoded.contains("TIRES:ARC"))
+        assertTrue(encoded, encoded.contains("TIRES:ARC"))
+        assertFalse(encoded, encoded.contains("TIRES:TILE"))
         assertEquals(original, DashboardLayout.decode(encoded))
         assertEquals(encoded, DashboardLayout.decode(encoded).encode())
     }
 
     @Test
-    fun a_tires_saved_as_a_gauge_is_saved_again_as_a_tile() {
-        val encoded = DashboardLayout.decode("TIRES:ARC,SPEED:ARC").encode()
+    fun a_tires_saved_as_a_tile_is_saved_again_as_a_gauge() {
+        val encoded = DashboardLayout.decode("TIRES:TILE,SPEED:ARC,LOAD:TILE").encode()
 
-        assertTrue(encoded, encoded.contains("TIRES:TILE"))
+        assertTrue(encoded, encoded.contains("TIRES:ARC"))
         assertTrue(encoded, encoded.contains("SPEED:ARC"))
-        assertFalse(encoded, encoded.contains("TIRES:ARC"))
+        assertTrue(encoded, encoded.contains("LOAD:TILE"))
+        assertFalse(encoded, encoded.contains("TIRES:TILE"))
     }
 
     @Test

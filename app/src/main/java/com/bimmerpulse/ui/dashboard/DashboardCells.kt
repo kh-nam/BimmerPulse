@@ -1,6 +1,5 @@
 package com.bimmerpulse.ui.dashboard
 
-import com.bimmerpulse.domain.model.GaugeId
 import com.bimmerpulse.domain.model.GaugeItem
 import com.bimmerpulse.domain.model.GaugeStyle
 
@@ -19,9 +18,9 @@ internal sealed interface DashboardCell {
 internal const val ARC_SPAN = 3
 internal const val TILE_SPAN = 2
 
-/** Arc gauges and the tires tile (eight values, the size of an arc gauge) are gauge-size; the rest are tiles. */
+/** Items in the gauge style are gauge-size; the rest are tiles. */
 private val GaugeItem.isGaugeSize: Boolean
-    get() = style == GaugeStyle.ARC || id == GaugeId.TIRES
+    get() = style == GaugeStyle.ARC
 
 /**
  * The cells of the dashboard grid for [items] in [columns] columns, in the items' order. A row holds only
