@@ -69,6 +69,7 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.bimmerpulse.data.drive.ChartLine
 import com.bimmerpulse.data.drive.DriveChart
 import com.bimmerpulse.data.drive.DriveInfo
 import com.bimmerpulse.data.drive.DriveStore
@@ -86,6 +87,13 @@ import kotlin.math.abs
 private val DarkBackground = Color(0xFF121212)
 private val CardBackground = Color(0xFF1E1E1E)
 private val LineColor = Color(0xFF4FA3E0)
+
+/** The lines of a chart with a line per wheel, in the order FL, FR, RL, RR; apart from the cursor colour. */
+private val WHEEL_LABELS = listOf("FL", "FR", "RL", "RR")
+private val WHEEL_COLORS = listOf(LineColor, Color(0xFF81C784), Color(0xFFBA68C8), Color(0xFFE57373))
+
+private fun lineColor(line: ChartLine): Color =
+    WHEEL_LABELS.indexOf(line.label).let { if (it >= 0) WHEEL_COLORS[it] else LineColor }
 private val CursorColor = Color(0xFFFFB74D)
 private val GridColor = Color(0xFF3A3A3A)
 
@@ -340,7 +348,9 @@ private fun ChartCard(
     onZoom: (Double, Long) -> Unit,
     onPan: (Long) -> Unit
 ) {
-    val selectedValue = selectedMs?.let { chart.valueAt(it) }
+    val selectedValues = selectedMs?.let { ms -> chart.lines.map { chart.valueAt(it, ms) } }
+    val selectedValue = selectedValues?.firstOrNull()
+    val labelled = chart.lines.any { it.label.isNotEmpty() }
     val stats = remember(chart) {
         "min ${number(chart.min, chart.unit)} · avg ${number(chart.average, chart.unit)} · " +
             "max ${number(chart.max, chart.unit)} ${chart.unit}"
@@ -359,7 +369,7 @@ private fun ChartCard(
                         Text("Not verified on a car", color = Color(0xFFFFB74D), fontSize = 11.sp)
                     }
                 }
-                if (selectedMs != null) {
+                if (selectedMs != null && !labelled) {
                     Text(
                         text = selectedValue?.let { "${number(it, chart.unit)} ${chart.unit}" } ?: "--",
                         color = CursorColor,
@@ -368,11 +378,21 @@ private fun ChartCard(
                     )
                 }
             }
+            if (labelled) {
+                // The legend; with a cursor it also gives the value of every line at that time.
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    chart.lines.forEachIndexed { i, line ->
+                        val text = if (selectedValues == null) line.label
+                        else "${line.label} ${selectedValues[i]?.let { number(it, chart.unit) } ?: "--"}"
+                        Text(text, color = lineColor(line), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                }
+            }
             // Two layers: the line only changes with the chart, the cursor with every touch.
             Box(modifier = Modifier.fillMaxWidth().height(CHART_HEIGHT_DP.dp).padding(vertical = 6.dp)) {
                 ChartLine(chart, durationMs, window)
                 YAxisLabels(chart)
-                ChartCursor(chart, window, selectedMs, selectedValue, onSelect, onClear, onZoom, onPan)
+                ChartCursor(chart, window, selectedMs, selectedValues, onSelect, onClear, onZoom, onPan)
             }
             Row(modifier = Modifier.fillMaxWidth()) {
                 Text(elapsed(window.startMs), color = Color.Gray, fontSize = 10.sp, modifier = Modifier.weight(1f))
@@ -417,40 +437,47 @@ private fun ChartLine(chart: DriveChart, durationMs: Long, window: Window) {
         Modifier.fillMaxSize().clipToBounds().drawWithCache {
             val width = size.width
             val height = size.height
-            // One line per stretch with values: where nothing was read for long, the line is not drawn.
-            val path = Path()
-            val dots = mutableListOf<Offset>()
+            // One path per line, in the line's colour; all lines share the value axis of the chart.
+            class Drawn(val color: Color, val path: Path, val dots: List<Offset>)
             // Zoomed in, the shown part keeps as many points as the whole drive had.
             val maxPoints = (width / 2 * durationMs.toFloat() / window.lengthMs).toInt().coerceIn(8, 20_000)
-            for (segment in chart.downsampledSegments(maxPoints)) {
-                segment.forEachIndexed { i, p ->
-                    val px = chartX(p.elapsedMs, window, width)
-                    val py = chartY(chart, p.value, height)
-                    when {
-                        i == 0 -> path.moveTo(px, py)
-                        chart.stepped -> {
-                            path.lineTo(px, chartY(chart, segment[i - 1].value, height))
-                            path.lineTo(px, py)
+            val drawn = chart.lines.map { line ->
+                // One stretch per run of values: where nothing was read for long, the line is not drawn.
+                val path = Path()
+                val dots = mutableListOf<Offset>()
+                for (segment in chart.downsampledSegments(line, maxPoints)) {
+                    segment.forEachIndexed { i, p ->
+                        val px = chartX(p.elapsedMs, window, width)
+                        val py = chartY(chart, p.value, height)
+                        when {
+                            i == 0 -> path.moveTo(px, py)
+                            chart.stepped -> {
+                                path.lineTo(px, chartY(chart, segment[i - 1].value, height))
+                                path.lineTo(px, py)
+                            }
+                            else -> path.lineTo(px, py)
                         }
-                        else -> path.lineTo(px, py)
+                    }
+                    val last = segment.last()
+                    if (chart.stepped) {
+                        // A held value is shown for as long as the value at a touched time is.
+                        val end = minOf(last.elapsedMs + chart.holdMsOf(line), durationMs)
+                        path.lineTo(chartX(end, window, width), chartY(chart, last.value, height))
+                    } else if (segment.size == 1) {
+                        dots += Offset(chartX(last.elapsedMs, window, width), chartY(chart, last.value, height))
                     }
                 }
-                val last = segment.last()
-                if (chart.stepped) {
-                    // A held value is shown for as long as the value at a touched time is.
-                    val end = minOf(last.elapsedMs + chart.holdMs, durationMs)
-                    path.lineTo(chartX(end, window, width), chartY(chart, last.value, height))
-                } else if (segment.size == 1) {
-                    dots += Offset(chartX(last.elapsedMs, window, width), chartY(chart, last.value, height))
-                }
+                Drawn(lineColor(line), path, dots)
             }
             val lineWidth = 2.dp.toPx()
             val dotRadius = 3.dp.toPx()
             onDrawBehind {
                 drawLine(GridColor, Offset(0f, 0f), Offset(width, 0f), strokeWidth = 1f)
                 drawLine(GridColor, Offset(0f, height), Offset(width, height), strokeWidth = 1f)
-                dots.forEach { drawCircle(LineColor, dotRadius, it) }
-                drawPath(path, LineColor, style = Stroke(width = lineWidth))
+                drawn.forEach { line ->
+                    line.dots.forEach { drawCircle(line.color, dotRadius, it) }
+                    drawPath(line.path, line.color, style = Stroke(width = lineWidth))
+                }
             }
         }
     }
@@ -463,7 +490,8 @@ private fun ChartCursor(
     chart: DriveChart,
     window: Window,
     selectedMs: Long?,
-    selectedValue: Double?,
+    /** The value of each line of [chart] at [selectedMs], in the order of the lines; null for none. */
+    selectedValues: List<Double?>?,
     onSelect: (Long) -> Unit,
     onClear: () -> Unit,
     onZoom: (Double, Long) -> Unit,
@@ -533,8 +561,10 @@ private fun ChartCursor(
         if (selectedMs != null && selectedMs in window.startMs..window.endMs) {
             val cx = chartX(selectedMs, window, size.width)
             drawLine(CursorColor, Offset(cx, 0f), Offset(cx, size.height), strokeWidth = 1.5.dp.toPx())
-            if (selectedValue != null) {
-                drawCircle(CursorColor, 4.dp.toPx(), Offset(cx, chartY(chart, selectedValue, size.height)))
+            chart.lines.forEachIndexed { i, line ->
+                val value = selectedValues?.getOrNull(i) ?: return@forEachIndexed
+                val color = if (chart.lines.size > 1) lineColor(line) else CursorColor
+                drawCircle(color, 4.dp.toPx(), Offset(cx, chartY(chart, value, size.height)))
             }
         }
     }

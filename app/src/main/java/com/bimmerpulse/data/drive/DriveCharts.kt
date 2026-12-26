@@ -13,13 +13,22 @@ private const val DEFAULT_MIN_HOLD_MS = 10_000L
  * mix 10 s and 60 s readings, so the median gap says nothing about the slowest. Their limit is that slowest pace
  * (oil 60 s, tires 120 s) with 50 % margin for readings that come a little late.
  */
+private const val TIRE_MIN_HOLD_MS = 180_000L
+
 private fun minHoldMsOf(value: BmwValue): Long = when (value) {
     BmwValue.OIL_TEMP -> 90_000L
-    else -> 180_000L
+    else -> TIRE_MIN_HOLD_MS
 }
 
 /** One value of a chart: [elapsedMs] since the first sample of the drive (any signal). */
 data class ChartPoint(val elapsedMs: Long, val value: Double)
+
+/** One line of a chart: [label] names it (empty for the only line of an ordinary chart). */
+data class ChartLine(val label: String, val points: List<ChartPoint>)
+
+/** The signals of the charts that hold one line per wheel. */
+const val TIRE_TEMP_SIGNAL = "tire-temp"
+const val TIRE_PRESSURE_SIGNAL = "tire-pressure"
 
 /** The decoded values of one signal over a drive. */
 data class DriveChart(
@@ -34,7 +43,9 @@ data class DriveChart(
     /** [holdMs] is never below this: the slowest the value is read, with some margin. */
     val minHoldMs: Long = DEFAULT_MIN_HOLD_MS,
     /** False if the value has not been checked against the instrument cluster or another source on a car yet. */
-    val checkedOnCar: Boolean = true
+    val checkedOnCar: Boolean = true,
+    /** The lines of the chart; [points] is all of them together in time order. */
+    val lines: List<ChartLine> = listOf(ChartLine("", points))
 ) {
     // Worked out once: the screen reads them on every redraw (a touch moves the cursor in all charts).
     val min: Double by lazy { points.minOfOrNull { it.value } ?: Double.NaN }
@@ -43,43 +54,68 @@ data class DriveChart(
     /** Plain mean of the point values. */
     val average: Double by lazy { if (points.isEmpty()) Double.NaN else points.sumOf { it.value } / points.size }
 
-    /** A reading older than this is not shown for a later time: it may have changed since. */
-    val holdMs: Long by lazy {
-        val gaps = points.zipWithNext { a, b -> b.elapsedMs - a.elapsedMs }.sorted()
-        maxOf(minHoldMs, if (gaps.isEmpty()) 0L else gaps[gaps.size / 2] * STALE_GAP_FACTOR)
-    }
+    // Per line: lines are read at their own times, so the gaps of the merged points say nothing about one line.
+    private val lineHolds: List<Long> by lazy { lines.map { holdOf(it) } }
+
+    /**
+     * A reading older than this is not shown for a later time: it may have changed since. With several lines the
+     * longest of their limits.
+     */
+    val holdMs: Long by lazy { lineHolds.maxOrNull() ?: minHoldMs }
 
     /**
      * The value shown for a touched time: that of the last point at or before [elapsedMs]; null before the first
-     * point, and null when that point is older than the staleness limit.
+     * point, and null when that point is older than the staleness limit. Of the first line, see [valueAt] with a
+     * line for the others.
      */
-    fun valueAt(elapsedMs: Long): Double? {
-        val index = points.binarySearch { it.elapsedMs.compareTo(elapsedMs) }
+    fun valueAt(elapsedMs: Long): Double? = lines.firstOrNull()?.let { valueAt(it, elapsedMs) }
+
+    /** Like [valueAt] for one [line] of this chart, with the staleness limit of that line alone. */
+    fun valueAt(line: ChartLine, elapsedMs: Long): Double? {
+        val index = line.points.binarySearch { it.elapsedMs.compareTo(elapsedMs) }
         val last = if (index >= 0) index else -index - 2 // insertion point - 1
-        val point = points.getOrNull(last) ?: return null
-        return point.value.takeIf { elapsedMs - point.elapsedMs <= holdMs }
+        val point = line.points.getOrNull(last) ?: return null
+        return point.value.takeIf { elapsedMs - point.elapsedMs <= holdMsOf(line) }
     }
 
+    /** The staleness limit of one [line] of this chart. */
+    fun holdMsOf(line: ChartLine): Long =
+        lines.indexOfFirst { it === line }.let { if (it >= 0) lineHolds[it] else holdOf(line) }
+
     /**
-     * The points split where no value was known: between two neighbours further apart than [holdMs] the line must
-     * not be drawn. Concatenated they give [points]; empty for no points.
+     * The points of every line split where no value of that line was known: between two neighbours of a line
+     * further apart than its limit the line must not be drawn. For one line they concatenated give [points]; empty
+     * for no points.
      */
-    fun segments(): List<List<ChartPoint>> {
-        if (points.isEmpty()) return emptyList()
+    fun segments(): List<List<ChartPoint>> = lines.flatMap { segmentsOf(it) }
+
+    /** The points of one [line] split like [segments]. */
+    fun segmentsOf(line: ChartLine): List<List<ChartPoint>> {
+        val hold = holdMsOf(line)
+        val pts = line.points
         val result = mutableListOf<List<ChartPoint>>()
         var from = 0
-        for (i in 1 until points.size) {
-            if (points[i].elapsedMs - points[i - 1].elapsedMs > holdMs) {
-                result += points.subList(from, i)
+        for (i in 1 until pts.size) {
+            if (pts[i].elapsedMs - pts[i - 1].elapsedMs > hold) {
+                result += pts.subList(from, i)
                 from = i
             }
         }
-        result += points.subList(from, points.size)
+        if (pts.isNotEmpty()) result += pts.subList(from, pts.size)
         return result
+    }
+
+    private fun holdOf(line: ChartLine): Long {
+        val gaps = line.points.zipWithNext { a, b -> b.elapsedMs - a.elapsedMs }.sorted()
+        return maxOf(minHoldMs, if (gaps.isEmpty()) 0L else gaps[gaps.size / 2] * STALE_GAP_FACTOR)
     }
 
     /** [segments], each reduced like [downsample] to at most [maxPoints] points. */
     fun downsampledSegments(maxPoints: Int): List<List<ChartPoint>> = segments().map { reduce(it, maxPoints) }
+
+    /** [segmentsOf] one [line], each reduced like [downsample]. */
+    fun downsampledSegments(line: ChartLine, maxPoints: Int): List<List<ChartPoint>> =
+        segmentsOf(line).map { reduce(it, maxPoints) }
 
     /** At most [maxPoints] points that keep the extremes of every stretch they replace; all points if few enough. */
     fun downsample(maxPoints: Int): List<ChartPoint> = reduce(points, maxPoints)
@@ -132,6 +168,7 @@ fun buildDriveCharts(samples: List<DriveSample>): DriveCharts {
     }.toMutableList()
     // First, so that on the same order value (intake pressure) the boost chart comes before it.
     boostChart(samples, start)?.let { charts.add(0, it to BOOST_ORDER) }
+    tireTempChart(samples, start)?.let { charts += it to BMW_ORDER_BASE + BmwValue.TIRE_TEMP_FRONT_LEFT.ordinal }
     return DriveCharts(
         durationMs = samples.last().timeMs - start,
         charts = charts.sortedBy { it.second }.map { it.first }
@@ -161,6 +198,35 @@ private fun boostChart(samples: List<DriveSample>, start: Long): DriveChart? {
     }
     return if (points.isEmpty()) null else DriveChart(BOOST_SIGNAL, "Boost", "bar", stepped = false, points = points)
 }
+
+/** The temperatures of the four tires as one chart with a line per wheel; null if no wheel has a temperature. */
+private fun tireTempChart(samples: List<DriveSample>, start: Long): DriveChart? {
+    val lines = TIRE_TEMP_WHEELS.mapNotNull { (label, value) ->
+        val signal = "${value.ecu}:22${value.did}"
+        val points = samples.mapNotNull { sample ->
+            if (sample.signal != signal) null
+            else value.decode(sample.data)?.let { ChartPoint(sample.timeMs - start, it) }
+        }
+        if (points.isEmpty()) null else ChartLine(label, points)
+    }
+    if (lines.isEmpty()) return null
+    return DriveChart(
+        signal = TIRE_TEMP_SIGNAL,
+        title = "Tire temp",
+        unit = "°C",
+        stepped = true,
+        points = lines.flatMap { it.points }.sortedBy { it.elapsedMs }, // stable: lines keep their order on a tie
+        minHoldMs = TIRE_MIN_HOLD_MS,
+        lines = lines
+    )
+}
+
+private val TIRE_TEMP_WHEELS = listOf(
+    "FL" to BmwValue.TIRE_TEMP_FRONT_LEFT,
+    "FR" to BmwValue.TIRE_TEMP_FRONT_RIGHT,
+    "RL" to BmwValue.TIRE_TEMP_REAR_LEFT,
+    "RR" to BmwValue.TIRE_TEMP_REAR_RIGHT
+)
 
 private const val KPA_PER_BAR = 100.0
 private val BOOST_ORDER = ObdCommand.DASHBOARD.indexOf(ObdCommand.MANIFOLD_PRESSURE)

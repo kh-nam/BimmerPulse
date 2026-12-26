@@ -10,7 +10,12 @@ import com.bimmerpulse.domain.model.conversionFrom
 fun DriveChart.inUnits(units: UnitSettings): DriveChart {
     val conversion = units.conversionFrom(unit) ?: return this
     if (conversion.symbol == unit) return this
-    return copy(unit = conversion.symbol, points = points.map { it.copy(value = conversion.convert(it.value)) })
+    fun List<ChartPoint>.converted() = map { it.copy(value = conversion.convert(it.value)) }
+    return copy(
+        unit = conversion.symbol,
+        points = points.converted(),
+        lines = lines.map { it.copy(points = it.points.converted()) }
+    )
 }
 
 /** Every chart of the drive in the chosen units. */

@@ -111,7 +111,9 @@ class DriveChartLabelsTest {
         assertEquals("Tire FR", charts.chart("29:22DC9A").title)
         assertEquals("Tire RL", charts.chart("29:22DC9B").title)
         assertEquals("Tire RR", charts.chart("29:22DC98").title)
-        charts.charts.forEach { assertEquals(it.signal, 2.55, it.points.single().value, 1e-9) }
+        // The 8-byte answers also have a temperature: that is the one tire-temp chart, not a per-wheel chart.
+        charts.charts.filter { it.signal != TIRE_TEMP_SIGNAL }
+            .forEach { assertEquals(it.signal, 2.55, it.points.single().value, 1e-9) }
     }
 
     @Test
@@ -363,7 +365,10 @@ class DriveChartLabelsTest {
         val charts = buildDriveCharts(samples)
 
         assertEquals(
-            listOf("010C", "010D", "boost", "010B", "0111", "0105", "0142", "01A6", "0163", "18:22DA25", "29:22DC99", "29:22DC9A"),
+            listOf(
+                "010C", "010D", "boost", "010B", "0111", "0105", "0142", "01A6", "0163", "18:22DA25", "29:22DC99",
+                "29:22DC9A", TIRE_TEMP_SIGNAL // the 8-byte tire answers hold a temperature too: one chart, last
+            ),
             charts.charts.map { it.signal }
         )
     }
