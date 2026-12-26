@@ -186,6 +186,25 @@ class DriveDetailHeadingTest {
     }
 
     @Test
+    fun a_stopped_car_whose_fixes_drift_keeps_the_direction_it_arrived_from() = runTest {
+        // Arrived heading east, stopped at (0, 600); the GPS fixes then drift 6 and 8 m.
+        val drifting = listOf(
+            loc(0, 0.0, 0.0),
+            loc(10_000, 0.0, 300.0),
+            loc(20_000, 0.0, 600.0),
+            loc(30_000, 6.0, 600.0), // 6 m north
+            loc(40_000, 0.0, 592.0), // 8 m west
+        )
+        val vm = loaded(drifting)
+
+        vm.select(30_000)
+        assertHeading(90.0, vm.state.selectedHeading)
+
+        vm.select(40_000)
+        assertHeading(90.0, vm.state.selectedHeading)
+    }
+
+    @Test
     fun a_position_isolated_by_gaps_has_no_heading() = runTest {
         val isolated = listOf(
             loc(0, 0.0, 0.0),

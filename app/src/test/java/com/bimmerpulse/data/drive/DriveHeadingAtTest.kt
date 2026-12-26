@@ -114,41 +114,42 @@ class DriveHeadingAtTest {
 
     @Test
     fun the_direction_uses_the_most_recent_earlier_position_that_is_far_enough() {
-        // Far-away old position to the south, then a nearer one to the west: the nearer one wins.
+        // Far-away old position to the south, then a nearer (but still far enough) one to the west:
+        // the nearer one wins.
         val list = listOf(
             pos(0, -50.0, 0.0),
-            pos(1_000, 0.0, -10.0),
+            pos(1_000, 0.0, -20.0),
             pos(2_000, 0.0, 0.0),
         )
         assertHeading(90.0, headingAt(list, 2_000))
     }
 
     @Test
-    fun an_earlier_position_below_five_metres_is_skipped() {
+    fun an_earlier_position_below_fifteen_metres_is_skipped() {
         val list = listOf(
             pos(0, -20.0, 0.0), // far, to the south
-            pos(1_000, -2.0, 0.0), // too close
+            pos(1_000, 0.0, -10.0), // too close (GPS drift), to the west
             pos(2_000, 0.0, 0.0),
         )
-        // Direction from the far one: north.
+        // Direction from the far one: north, not east from the close one.
         assertHeading(0.0, headingAt(list, 2_000))
     }
 
     @Test
-    fun an_earlier_position_just_over_five_metres_counts() {
+    fun an_earlier_position_just_over_fifteen_metres_counts() {
         val list = listOf(
-            pos(0, 0.0, -50.0), // far, to the west
-            pos(1_000, 0.0, -5.1), // just over the threshold, to the west
+            pos(0, -50.0, 0.0), // far, to the south
+            pos(1_000, 0.0, -15.1), // just over the threshold, to the west
             pos(2_000, 0.0, 0.0),
         )
         assertHeading(90.0, headingAt(list, 2_000))
     }
 
     @Test
-    fun an_earlier_position_just_under_five_metres_does_not_count() {
+    fun an_earlier_position_just_under_fifteen_metres_does_not_count() {
         val list = listOf(
             pos(0, -30.0, 0.0), // far, to the south
-            pos(1_000, 0.0, -4.9), // just under, to the west
+            pos(1_000, 0.0, -14.9), // just under, to the west
             pos(2_000, 0.0, 0.0),
         )
         assertHeading(0.0, headingAt(list, 2_000))
@@ -165,6 +166,27 @@ class DriveHeadingAtTest {
         )
         assertHeading(90.0, headingAt(list, 4_000))
         assertHeading(90.0, headingAt(list, 2_500))
+    }
+
+    @Test
+    fun a_stopped_car_whose_fixes_drift_keeps_the_direction_it_arrived_from() {
+        // Arrived heading east in 300 m steps, then stopped around (0, 600) while the GPS fixes
+        // drifted 6 to 10 m in different directions (each drift fix is also under 15 m from the others).
+        val stopN = 0.0
+        val stopE = 600.0
+        val list = listOf(
+            pos(0, 0.0, 0.0),
+            pos(15_000, 0.0, 300.0),
+            pos(30_000, stopN, stopE),
+            pos(40_000, stopN + 6.0, stopE), // 6 m north
+            pos(50_000, stopN, stopE - 8.0), // 8 m west
+            pos(60_000, stopN - 7.0, stopE + 3.0), // about 7.6 m south-east
+            pos(70_000, stopN - 2.0, stopE + 6.0), // about 6.3 m east-south-east
+            pos(80_000, stopN + 3.0, stopE - 6.0), // about 6.7 m west-north-west
+        )
+        for (t in listOf(40_000L, 50_000L, 60_000L, 70_000L, 80_000L, 85_000L)) {
+            assertHeading(90.0, headingAt(list, t))
+        }
     }
 
     @Test
@@ -190,29 +212,29 @@ class DriveHeadingAtTest {
     }
 
     @Test
-    fun at_the_start_the_next_position_below_five_metres_is_skipped() {
+    fun at_the_start_the_next_position_below_fifteen_metres_is_skipped() {
         val list = listOf(
             pos(0, 0.0, 0.0),
-            pos(1_000, 2.0, 0.0), // too close, north
+            pos(1_000, 10.0, 0.0), // too close (GPS drift), north
             pos(2_000, 0.0, -30.0), // far, west
         )
         assertHeading(270.0, headingAt(list, 0))
     }
 
     @Test
-    fun at_the_start_a_later_position_just_over_five_metres_counts() {
+    fun at_the_start_a_later_position_just_over_fifteen_metres_counts() {
         val list = listOf(
             pos(0, 0.0, 0.0),
-            pos(1_000, 5.1, 0.0),
+            pos(1_000, 15.1, 0.0),
         )
         assertHeading(0.0, headingAt(list, 0))
     }
 
     @Test
-    fun at_the_start_a_later_position_just_under_five_metres_gives_null() {
+    fun at_the_start_a_later_position_just_under_fifteen_metres_gives_null() {
         val list = listOf(
             pos(0, 0.0, 0.0),
-            pos(1_000, 4.9, 0.0),
+            pos(1_000, 14.9, 0.0),
         )
         assertNull(headingAt(list, 0))
     }

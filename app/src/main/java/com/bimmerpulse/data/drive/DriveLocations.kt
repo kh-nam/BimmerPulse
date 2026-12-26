@@ -21,8 +21,11 @@ fun locationAt(locations: List<DriveLocation>, timeMs: Long, maxGapMs: Long = MA
     return if (timeMs - found.timeMs <= maxGapMs) found else null
 }
 
-/** A position nearer than this to another says nothing about the direction (GPS noise, a stopped car). */
-const val MIN_HEADING_DISTANCE_M = 5.0
+/**
+ * A position nearer than this to another says nothing about the direction: phone GPS drifts more than 5 m between
+ * fixes while the car is stopped.
+ */
+const val MIN_HEADING_DISTANCE_M = 15.0
 
 private const val EARTH_RADIUS_M = 6_371_000.0
 
