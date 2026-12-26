@@ -91,11 +91,12 @@ private val CardBackground = Color(0xFF1E1E1E)
 private val LineColor = Color(0xFF4FA3E0)
 
 /**
- * The lines of a chart with a line per wheel, in the order FL, FR, RL, RR. Checked with a colour-vision-deficiency
- * validator on the card colour (every pair, protan/deutan ΔE >= 11, normal vision >= 17.9), the cursor colour too.
+ * The lines of a chart with a line per wheel, in the order FL, FR, RL, RR: blue, light violet, green, rust. They
+ * differ in lightness as well as hue, so that every pair stays apart for colour-blind readers too (checked on the
+ * card colour: every pair protan/deutan ΔE >= 13.9, normal vision >= 28; each line also apart from the cursor).
  */
 private val WHEEL_LABELS = listOf("FL", "FR", "RL", "RR")
-private val WHEEL_COLORS = listOf(Color(0xFF2EA2E5), Color(0xFFBB6802), Color(0xFF2EB27A), Color(0xFFB55B9A))
+private val WHEEL_COLORS = listOf(Color(0xFF3771D1), Color(0xFFEB9AFD), Color(0xFF5DC291), Color(0xFFBE4A1B))
 
 private fun lineColor(line: ChartLine): Color =
     WHEEL_LABELS.indexOf(line.label).let { if (it >= 0) WHEEL_COLORS[it] else LineColor }

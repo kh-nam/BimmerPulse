@@ -1,6 +1,7 @@
 package com.bimmerpulse.ui.dashboard
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,11 +15,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bimmerpulse.domain.model.BmwValue
@@ -62,7 +65,8 @@ private val CORNERS = listOf(
 
 /**
  * The four tires in a tile as wide as the others: the wheels where they are on the car (front on top, left on the
- * left), each its pressure over its name and temperature, and the units at the bottom like the other tiles.
+ * left), each its pressure over its name and temperature, and the units at the bottom like the other tiles. The
+ * texts are as large as the width of a wheel allows, up to the size of the other tiles' values.
  */
 @Composable
 internal fun TiresTile(metrics: SensorMetrics, stale: Boolean, modifier: Modifier = Modifier) {
@@ -80,8 +84,13 @@ internal fun TiresTile(metrics: SensorMetrics, stale: Boolean, modifier: Modifie
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Text(text = label, color = DashboardColors.label, fontSize = 12.sp)
-            WheelRow(corners[0], corners[1])
-            WheelRow(corners[2], corners[3], Modifier.padding(top = 4.dp))
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val sizes = WheelTextSizes.forCell((maxWidth - CELL_GAP) / 2, LocalDensity.current.fontScale)
+                Column {
+                    WheelRow(corners[0], corners[1], sizes)
+                    WheelRow(corners[2], corners[3], sizes, Modifier.padding(top = 4.dp))
+                }
+            }
             Text(
                 text = "${corners[0].pressureUnit} · ${corners[0].temperatureUnit}",
                 color = DashboardColors.label,
@@ -91,34 +100,54 @@ internal fun TiresTile(metrics: SensorMetrics, stale: Boolean, modifier: Modifie
     }
 }
 
+/**
+ * Text sizes that fit a wheel's cell: a pressure like "34.8" is about 2 ems wide in the bold default font and
+ * "FL 18°" about 3, so the sizes follow the cell width (and the user's font scale), capped at the sizes of the
+ * other tiles and floored so they stay readable on a very narrow screen.
+ */
+private data class WheelTextSizes(val pressure: TextUnit, val temperature: TextUnit, val wheel: TextUnit) {
+    companion object {
+        fun forCell(width: Dp, fontScale: Float): WheelTextSizes {
+            val pressure = (width.value / PRESSURE_EMS / fontScale).coerceIn(12f, 22f)
+            val temperature = (width.value / TEMPERATURE_EMS / fontScale).coerceIn(10f, 15f)
+            return WheelTextSizes(pressure.sp, temperature.sp, (temperature * 0.85f).sp)
+        }
+
+        private const val PRESSURE_EMS = 2.1f
+        private const val TEMPERATURE_EMS = 3.0f
+    }
+}
+
+private val CELL_GAP = 6.dp
+
 @Composable
-private fun WheelRow(left: TireCorner, right: TireCorner, modifier: Modifier = Modifier) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = modifier.fillMaxWidth()) {
-        Wheel(left, Modifier.weight(1f))
-        Wheel(right, Modifier.weight(1f))
+private fun WheelRow(left: TireCorner, right: TireCorner, sizes: WheelTextSizes, modifier: Modifier = Modifier) {
+    Row(horizontalArrangement = Arrangement.spacedBy(CELL_GAP), modifier = modifier.fillMaxWidth()) {
+        Wheel(left, sizes, Modifier.weight(1f))
+        Wheel(right, sizes, Modifier.weight(1f))
     }
 }
 
 @Composable
-private fun Wheel(corner: TireCorner, modifier: Modifier) {
+private fun Wheel(corner: TireCorner, sizes: WheelTextSizes, modifier: Modifier) {
     Column(modifier) {
         Text(
             text = corner.pressure,
             color = Color.White,
-            fontSize = 15.sp,
+            fontSize = sizes.pressure,
             fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false
         )
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(text = corner.wheel, color = DashboardColors.label, fontSize = 10.sp, maxLines = 1)
+            Text(text = corner.wheel, color = DashboardColors.label, fontSize = sizes.wheel, maxLines = 1)
             // The unit is at the bottom of the tile; the degree sign alone says it is a temperature.
             Text(
                 text = if (corner.temperature == MISSING) " $MISSING" else " ${corner.temperature}°",
                 color = Color.White,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                maxLines = 1
+                fontSize = sizes.temperature,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }
@@ -127,8 +156,9 @@ private fun Wheel(corner: TireCorner, modifier: Modifier) {
 /** What [format] gives without a value. */
 private const val MISSING = "--"
 
-/** A row of three tiles on a 360 dp wide phone, the narrowest common width, to see that the tile fits. */
+/** A row of three tiles on a 360 dp wide phone (the narrowest common width) and on a 384 dp one. */
 @Preview(widthDp = 360, backgroundColor = 0xFF121212, showBackground = true)
+@Preview(widthDp = 384, backgroundColor = 0xFF121212, showBackground = true)
 @Composable
 private fun TiresTilePreview() {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(12.dp)) {
