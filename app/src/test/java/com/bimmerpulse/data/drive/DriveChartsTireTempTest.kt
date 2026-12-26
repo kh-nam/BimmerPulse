@@ -94,7 +94,7 @@ class DriveChartsTireTempTest {
     fun there_are_no_per_wheel_temperature_charts() {
         val charts = buildDriveCharts(fourWheels() + oil(0) + speed(0))
 
-        val expected = (wheelSignals + oilSignal + "010D" + TIRE_TEMP_SIGNAL).toSet()
+        val expected = setOf(oilSignal, "010D", TIRE_PRESSURE_SIGNAL, TIRE_TEMP_SIGNAL)
         assertEquals(expected, charts.charts.map { it.signal }.toSet())
         assertEquals(expected.size, charts.charts.size)
     }
@@ -150,14 +150,16 @@ class DriveChartsTireTempTest {
     }
 
     @Test
-    fun samples_with_only_seven_bytes_give_no_temperature_chart_but_keep_their_pressure_charts() {
+    fun samples_with_only_seven_bytes_give_no_temperature_chart_but_keep_their_pressure_chart() {
         val samples = wheelSignals.mapIndexed { i, signal -> tire(i * 1_000L, signal, null) } +
             wheelSignals.mapIndexed { i, signal -> tire(10_000L + i * 1_000L, signal, null, 2500) }
         val charts = buildDriveCharts(samples)
 
         assertTrue(charts.charts.none { it.signal == TIRE_TEMP_SIGNAL })
-        assertEquals(wheelSignals.toSet(), charts.charts.map { it.signal }.toSet())
-        charts.charts.forEach { assertEquals(it.signal, 2, it.points.size) }
+        assertEquals(setOf(TIRE_PRESSURE_SIGNAL), charts.charts.map { it.signal }.toSet())
+        val pressure = charts.chart(TIRE_PRESSURE_SIGNAL)
+        assertEquals(4, pressure.lines.size)
+        pressure.lines.forEach { assertEquals(it.label, 2, it.points.size) }
     }
 
     @Test
@@ -469,56 +471,56 @@ class DriveChartsTireTempTest {
         assertEquals("°F", converted.tireTemp().unit)
         assertEquals("°F", converted.chart(oilSignal).unit)
         assertEquals("km/h", converted.chart("010D").unit)
-        wheelSignals.forEach { assertEquals("bar", converted.chart(it).unit) }
+        assertEquals("bar", converted.chart(TIRE_PRESSURE_SIGNAL).unit)
     }
 
     @Test
-    fun the_pressure_charts_are_converted_to_psi_whether_or_not_a_temperature_chart_exists() {
+    fun the_pressure_chart_is_converted_to_psi_whether_or_not_a_temperature_chart_exists() {
         val withTemperature = buildDriveCharts(fourWheels()).inUnits(psi)
         val withoutTemperature = buildDriveCharts(wheelSignals.mapIndexed { i, s -> tire(i * 1_000L, s, null) }).inUnits(psi)
 
-        wheelSignals.forEach { signal ->
-            assertEquals("psi", withTemperature.chart(signal).unit)
-            assertEquals("psi", withoutTemperature.chart(signal).unit)
-            close(34.81, withTemperature.chart(signal).points.first().value)
-            close(34.81, withoutTemperature.chart(signal).points.first().value)
+        assertEquals("psi", withTemperature.chart(TIRE_PRESSURE_SIGNAL).unit)
+        assertEquals("psi", withoutTemperature.chart(TIRE_PRESSURE_SIGNAL).unit)
+        listOf(withTemperature, withoutTemperature).forEach { charts ->
+            charts.chart(TIRE_PRESSURE_SIGNAL).lines.forEach { close(34.81, it.points.first().value) }
         }
         assertEquals("°C", withTemperature.tireTemp().unit)
         close(18.0, withTemperature.tireTemp().line("FL").points.first().value)
     }
 
     @Test
-    fun the_pressure_charts_still_have_one_chart_per_wheel_with_the_pressure_in_bar() {
+    fun the_pressure_chart_is_one_chart_with_a_line_per_wheel_and_the_pressure_in_bar() {
         val charts = buildDriveCharts(fourWheels(3))
 
-        wheelSignals.forEach { signal ->
-            val chart = charts.chart(signal)
-            assertEquals(signal, "bar", chart.unit)
-            assertEquals(signal, 3, chart.points.size)
-            close(2.4, chart.points.first().value)
-            assertEquals(signal, 1, chart.lines.size)
+        val chart = charts.chart(TIRE_PRESSURE_SIGNAL)
+        assertEquals("bar", chart.unit)
+        assertEquals(12, chart.points.size)
+        assertEquals(4, chart.lines.size)
+        chart.lines.forEach { line ->
+            assertEquals(line.label, 3, line.points.size)
+            close(2.4, line.points.first().value)
         }
     }
 
     // ---- 9. order of the charts ----
 
     @Test
-    fun the_temperature_chart_comes_after_the_oil_chart_and_after_all_tire_pressure_charts() {
+    fun the_temperature_chart_comes_after_the_oil_chart_and_right_after_the_tire_pressure_chart() {
         val samples = listOf(speed(0)) + fourWheels() + oil(500) + speed(60_000)
         val order = buildDriveCharts(samples).charts.map { it.signal }
 
         val temperature = order.indexOf(TIRE_TEMP_SIGNAL)
         assertTrue(order.toString(), temperature >= 0)
+        assertTrue(order.toString(), order.indexOf(oilSignal) >= 0)
         assertTrue(order.toString(), temperature > order.indexOf(oilSignal))
-        wheelSignals.forEach { assertTrue(order.toString(), temperature > order.indexOf(it)) }
-        assertTrue(order.indexOf(oilSignal) >= 0)
+        assertEquals(order.toString(), order.indexOf(TIRE_PRESSURE_SIGNAL) + 1, temperature)
     }
 
     @Test
-    fun the_temperature_chart_comes_after_the_pressure_charts_when_there_is_no_oil_chart() {
+    fun the_temperature_chart_comes_right_after_the_pressure_chart_when_there_is_no_oil_chart() {
         val order = buildDriveCharts(fourWheels()).charts.map { it.signal }
 
-        wheelSignals.forEach { assertTrue(order.toString(), order.indexOf(TIRE_TEMP_SIGNAL) > order.indexOf(it)) }
+        assertEquals(listOf(TIRE_PRESSURE_SIGNAL, TIRE_TEMP_SIGNAL), order)
     }
 
     @Test
@@ -547,15 +549,13 @@ class DriveChartsTireTempTest {
     }
 
     @Test
-    fun the_pressure_and_oil_charts_are_ordinary_single_line_charts() {
+    fun the_oil_chart_is_an_ordinary_single_line_chart() {
         val charts = buildDriveCharts(fourWheels() + oil(0))
 
-        (wheelSignals + oilSignal).forEach { signal ->
-            val chart = charts.chart(signal)
-            assertEquals(signal, 1, chart.lines.size)
-            assertEquals(signal, "", chart.lines.single().label)
-            assertEquals(signal, chart.points, chart.lines.single().points)
-        }
+        val chart = charts.chart(oilSignal)
+        assertEquals(1, chart.lines.size)
+        assertEquals("", chart.lines.single().label)
+        assertEquals(chart.points, chart.lines.single().points)
     }
 
     @Test

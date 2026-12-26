@@ -41,7 +41,7 @@ class DriveChartUnitsTest {
     private val boost = chart("boost", "Boost", "bar", -0.5, 0.0, 1.0, 1.5)
     private val intakePressure = chart("010B", "Intake pressure", "kPa", 40.0, 100.0, 200.0)
     private val fuelRail = chart("0123", "Fuel rail", "bar", 100.0, 200.0, 300.0)
-    private val tire = chart("29:22DC98", "Tire RR", "bar", 2.0, 2.5, 3.0, stepped = true)
+    private val tire = chart(TIRE_PRESSURE_SIGNAL, "Tire pressure", "bar", 2.0, 2.5, 3.0, stepped = true)
     private val coolant = chart("0105", "Coolant", "°C", 20.0, 90.0, 112.0)
     private val oil = chart("18:22DA25", "Oil temp", "°C", 30.0, 100.0, stepped = true)
     private val speed = chart("010D", "Speed", "km/h", 0.0, 50.0, 100.0)

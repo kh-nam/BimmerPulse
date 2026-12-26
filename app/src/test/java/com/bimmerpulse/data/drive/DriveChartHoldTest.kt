@@ -132,7 +132,7 @@ class DriveChartHoldTest {
     @Test
     fun each_tire_chart_holds_at_least_three_minutes_even_when_read_every_twenty_seconds() {
         for (signal in tireSignals) {
-            val chart = buildDriveCharts(run(0, 20, 20_000).map { tire(it, signal) }).chart(signal)
+            val chart = buildDriveCharts(run(0, 20, 20_000).map { tire(it, signal) }).chart(TIRE_PRESSURE_SIGNAL)
 
             assertTrue("$signal holdMs ${chart.holdMs}", chart.holdMs >= tireFloorMs)
             val last = chart.points.last().elapsedMs
@@ -143,7 +143,7 @@ class DriveChartHoldTest {
     @Test
     fun the_oil_floor_is_not_the_tire_floor() {
         val oilChart = buildDriveCharts(run(0, 30, 10_000).map { oil(it) }).chart(oilSignal)
-        val tireChart = buildDriveCharts(run(0, 30, 10_000).map { tire(it) }).chart("29:22DC98")
+        val tireChart = buildDriveCharts(run(0, 30, 10_000).map { tire(it) }).chart(TIRE_PRESSURE_SIGNAL)
 
         assertTrue("tires hold longer than the oil temperature", tireChart.holdMs > oilChart.holdMs)
     }
@@ -202,7 +202,7 @@ class DriveChartHoldTest {
     fun a_gap_of_170_seconds_between_tire_readings_does_not_split_the_line() {
         val first = run(0, 15, 20_000)
         val second = run(first.last() + 170_000, 15, 20_000)
-        val chart = buildDriveCharts((first + second).map { tire(it) }).chart("29:22DC98")
+        val chart = buildDriveCharts((first + second).map { tire(it) }).chart(TIRE_PRESSURE_SIGNAL)
 
         assertEquals(1, chart.segments().size)
     }
@@ -211,7 +211,7 @@ class DriveChartHoldTest {
     fun a_gap_of_200_seconds_between_tire_readings_splits_the_line() {
         val first = run(0, 15, 20_000)
         val second = run(first.last() + 200_000, 15, 20_000)
-        val chart = buildDriveCharts((first + second).map { tire(it) }).chart("29:22DC98")
+        val chart = buildDriveCharts((first + second).map { tire(it) }).chart(TIRE_PRESSURE_SIGNAL)
 
         assertEquals(2, chart.segments().size)
     }
@@ -223,8 +223,8 @@ class DriveChartHoldTest {
             val joined = buildDriveCharts((first + run(first.last() + 170_000, 15, 20_000)).map { tire(it, signal) })
             val split = buildDriveCharts((first + run(first.last() + 200_000, 15, 20_000)).map { tire(it, signal) })
 
-            assertEquals(signal, 1, joined.chart(signal).segments().size)
-            assertEquals(signal, 2, split.chart(signal).segments().size)
+            assertEquals(signal, 1, joined.chart(TIRE_PRESSURE_SIGNAL).segments().size)
+            assertEquals(signal, 2, split.chart(TIRE_PRESSURE_SIGNAL).segments().size)
         }
     }
 

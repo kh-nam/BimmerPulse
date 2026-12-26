@@ -39,11 +39,6 @@ class DriveChartLabelsTest {
         Case(GaugeId.FUEL_LEVEL, "012F", listOf(0x80), 128 * 100.0 / 255.0),
         Case(GaugeId.RUN_TIME, "011F", listOf(0x02, 0x59), 601 / 60.0), // 601 s
         Case(GaugeId.OIL_TEMP, "18:22DA25", listOf(0x00, 0x8A), 90.0),
-        // The DIDs of the wheels (verified on the car): DC99 front left, DC9A front right, DC9B rear left, DC98 rear right.
-        Case(GaugeId.TIRE_FL, "29:22DC99", listOf(0, 0, 0, 0, 0, 0x09, 0x60, 0), 2.4),
-        Case(GaugeId.TIRE_FR, "29:22DC9A", listOf(0, 0, 0, 0, 0, 0x09, 0x60, 0), 2.4),
-        Case(GaugeId.TIRE_RL, "29:22DC9B", listOf(0, 0, 0, 0, 0, 0x09, 0x60, 0), 2.4),
-        Case(GaugeId.TIRE_RR, "29:22DC98", listOf(0, 0, 0, 0, 0, 0x09, 0x60, 0), 2.4),
         Case(GaugeId.ODOMETER, "01A6", listOf(0x00, 0x03, 0x94, 0x47), 23_456.7),
         Case(GaugeId.FUEL_RATE, "019D", listOf(0x00, 0x36, 0x00, 0x36), 1.08),
         Case(GaugeId.ENGINE_FRICTION, "018E", listOf(0x81), 4.0),
@@ -51,10 +46,12 @@ class DriveChartLabelsTest {
     )
 
     /**
-     * The tire temperatures share the DID of the pressure, which is the chart of that DID; the two-sensor PIDs
-     * 0167/0168 give two values per answer. None of them has a chart of its own yet.
+     * The tire pressures are the lines of the one tire pressure chart and the tire temperatures the lines of the one
+     * tire temperature chart; the two-sensor PIDs 0167/0168 give two values per answer. None of them has a chart of
+     * its own.
      */
     private val noChartGauges = setOf(
+        GaugeId.TIRE_FL, GaugeId.TIRE_FR, GaugeId.TIRE_RL, GaugeId.TIRE_RR,
         GaugeId.TIRE_TEMP_FL, GaugeId.TIRE_TEMP_FR, GaugeId.TIRE_TEMP_RL, GaugeId.TIRE_TEMP_RR,
         GaugeId.COOLANT_1, GaugeId.COOLANT_2, GaugeId.INTAKE_1, GaugeId.INTAKE_2
     )
@@ -77,6 +74,9 @@ class DriveChartLabelsTest {
         charts.singleOrNull { it.signal == signal } ?: error("no single chart for $signal in ${charts.map { it.signal }}")
 
     private fun DriveCharts.boost(): DriveChart = chart("boost")
+
+    private fun DriveChart.line(wheel: String): ChartLine =
+        lines.singleOrNull { it.label.contains(wheel) } ?: error("no single line for $wheel in ${lines.map { it.label }}")
 
     private fun boostPoints(vararg samples: DriveSample): List<ChartPoint> = buildDriveCharts(samples.toList()).boost().points
 
@@ -101,19 +101,31 @@ class DriveChartLabelsTest {
     }
 
     @Test
-    fun the_tire_charts_are_titled_with_the_wheel_of_their_did() {
+    fun the_tire_pressure_chart_has_one_line_per_wheel_labelled_by_the_wheel_of_its_did() {
         val tire = listOf(0, 0, 0, 0, 0, 0x09, 0xF6, 0x42)
         val charts = buildDriveCharts(
             listOf("29:22DC99", "29:22DC9A", "29:22DC9B", "29:22DC98").mapIndexed { i, signal -> DriveSample(t0 + i * 100L, signal, tire) }
         )
 
-        assertEquals("Tire FL", charts.chart("29:22DC99").title)
-        assertEquals("Tire FR", charts.chart("29:22DC9A").title)
-        assertEquals("Tire RL", charts.chart("29:22DC9B").title)
-        assertEquals("Tire RR", charts.chart("29:22DC98").title)
+        val pressure = charts.chart(TIRE_PRESSURE_SIGNAL)
+        assertTrue(pressure.title, pressure.title.contains("Tire pressure", ignoreCase = true))
+        assertEquals(4, pressure.lines.size)
+        listOf("FL", "FR", "RL", "RR").forEachIndexed { index, wheel ->
+            assertTrue(pressure.lines[index].label, pressure.lines[index].label.contains(wheel))
+            assertEquals(wheel, 2.55, pressure.line(wheel).points.single().value, 1e-9)
+        }
         // The 8-byte answers also have a temperature: that is the one tire-temp chart, not a per-wheel chart.
-        charts.charts.filter { it.signal != TIRE_TEMP_SIGNAL }
-            .forEach { assertEquals(it.signal, 2.55, it.points.single().value, 1e-9) }
+        assertEquals(setOf(TIRE_PRESSURE_SIGNAL, TIRE_TEMP_SIGNAL), charts.charts.map { it.signal }.toSet())
+    }
+
+    @Test
+    fun the_tire_pressure_chart_has_the_unit_and_marker_of_the_tire_gauges() {
+        val tire = listOf(0, 0, 0, 0, 0, 0x09, 0x60, 0)
+        val pressure = buildDriveCharts(listOf(DriveSample(t0, "29:22DC99", tire))).chart(TIRE_PRESSURE_SIGNAL)
+
+        assertEquals(GaugeId.TIRE_FL.spec.unit, pressure.unit)
+        assertEquals(GaugeId.TIRE_FL.spec.checkedOnCar, pressure.checkedOnCar)
+        assertTrue(pressure.checkedOnCar)
     }
 
     @Test
@@ -121,9 +133,10 @@ class DriveChartLabelsTest {
         // A sample stored before the change under the signal "29:22DC98" is read as what that DID is now: the rear right wheel.
         val stored = DriveSample(t0, "29:22DC98", listOf(0x26, 0xD6, 0xAD, 0x6D, 0xD0, 0x09, 0xF6, 0x42))
 
-        val chart = buildDriveCharts(listOf(stored)).chart("29:22DC98")
+        val chart = buildDriveCharts(listOf(stored)).chart(TIRE_PRESSURE_SIGNAL)
 
-        assertEquals("Tire RR", chart.title)
+        assertTrue(chart.title, chart.title.contains("Tire pressure", ignoreCase = true))
+        assertTrue(chart.lines.single().label, chart.lines.single().label.contains("RR"))
         assertEquals(2.55, chart.points.single().value, 1e-9)
     }
 
@@ -366,8 +379,8 @@ class DriveChartLabelsTest {
 
         assertEquals(
             listOf(
-                "010C", "010D", "boost", "010B", "0111", "0105", "0142", "01A6", "0163", "18:22DA25", "29:22DC99",
-                "29:22DC9A", TIRE_TEMP_SIGNAL // the 8-byte tire answers hold a temperature too: one chart, last
+                "010C", "010D", "boost", "010B", "0111", "0105", "0142", "01A6", "0163", "18:22DA25",
+                TIRE_PRESSURE_SIGNAL, TIRE_TEMP_SIGNAL // the 8-byte tire answers hold a temperature too: one chart, last
             ),
             charts.charts.map { it.signal }
         )

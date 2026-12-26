@@ -13,12 +13,8 @@ private const val DEFAULT_MIN_HOLD_MS = 10_000L
  * mix 10 s and 60 s readings, so the median gap says nothing about the slowest. Their limit is that slowest pace
  * (oil 60 s, tires 120 s) with 50 % margin for readings that come a little late.
  */
+private const val OIL_MIN_HOLD_MS = 90_000L
 private const val TIRE_MIN_HOLD_MS = 180_000L
-
-private fun minHoldMsOf(value: BmwValue): Long = when (value) {
-    BmwValue.OIL_TEMP -> 90_000L
-    else -> TIRE_MIN_HOLD_MS
-}
 
 /** One value of a chart: [elapsedMs] since the first sample of the drive (any signal). */
 data class ChartPoint(val elapsedMs: Long, val value: Double)
@@ -168,6 +164,8 @@ fun buildDriveCharts(samples: List<DriveSample>): DriveCharts {
     }.toMutableList()
     // First, so that on the same order value (intake pressure) the boost chart comes before it.
     boostChart(samples, start)?.let { charts.add(0, it to BOOST_ORDER) }
+    // After the oil temperature, the pressures first and then the temperatures.
+    tirePressureChart(samples, start)?.let { charts += it to BMW_ORDER_BASE + BmwValue.TIRE_FRONT_LEFT.ordinal }
     tireTempChart(samples, start)?.let { charts += it to BMW_ORDER_BASE + BmwValue.TIRE_TEMP_FRONT_LEFT.ordinal }
     return DriveCharts(
         durationMs = samples.last().timeMs - start,
@@ -199,9 +197,28 @@ private fun boostChart(samples: List<DriveSample>, start: Long): DriveChart? {
     return if (points.isEmpty()) null else DriveChart(BOOST_SIGNAL, "Boost", "bar", stepped = false, points = points)
 }
 
+/** The pressures of the four tires as one chart with a line per wheel; null if no wheel has a pressure. */
+private fun tirePressureChart(samples: List<DriveSample>, start: Long): DriveChart? =
+    tireChart(samples, start, TIRE_PRESSURE_SIGNAL, "Tire pressure", "bar", TIRE_PRESSURE_WHEELS)
+
 /** The temperatures of the four tires as one chart with a line per wheel; null if no wheel has a temperature. */
-private fun tireTempChart(samples: List<DriveSample>, start: Long): DriveChart? {
-    val lines = TIRE_TEMP_WHEELS.mapNotNull { (label, value) ->
+private fun tireTempChart(samples: List<DriveSample>, start: Long): DriveChart? =
+    tireChart(samples, start, TIRE_TEMP_SIGNAL, "Tire temp", "°C", TIRE_TEMP_WHEELS)
+
+/**
+ * One chart with a line per wheel of [wheels] (label and value, in the order of the lines); a wheel without a
+ * decodable point has no line, and without any line there is no chart. A tire's pressure and temperature are in
+ * the answer of one DID, so both charts read the same samples.
+ */
+private fun tireChart(
+    samples: List<DriveSample>,
+    start: Long,
+    chartSignal: String,
+    title: String,
+    unit: String,
+    wheels: List<Pair<String, BmwValue>>
+): DriveChart? {
+    val lines = wheels.mapNotNull { (label, value) ->
         val signal = "${value.ecu}:22${value.did}"
         val points = samples.mapNotNull { sample ->
             if (sample.signal != signal) null
@@ -211,15 +228,22 @@ private fun tireTempChart(samples: List<DriveSample>, start: Long): DriveChart? 
     }
     if (lines.isEmpty()) return null
     return DriveChart(
-        signal = TIRE_TEMP_SIGNAL,
-        title = "Tire temp",
-        unit = "°C",
+        signal = chartSignal,
+        title = title,
+        unit = unit,
         stepped = true,
         points = lines.flatMap { it.points }.sortedBy { it.elapsedMs }, // stable: lines keep their order on a tie
         minHoldMs = TIRE_MIN_HOLD_MS,
         lines = lines
     )
 }
+
+private val TIRE_PRESSURE_WHEELS = listOf(
+    "FL" to BmwValue.TIRE_FRONT_LEFT,
+    "FR" to BmwValue.TIRE_FRONT_RIGHT,
+    "RL" to BmwValue.TIRE_REAR_LEFT,
+    "RR" to BmwValue.TIRE_REAR_RIGHT
+)
 
 private val TIRE_TEMP_WHEELS = listOf(
     "FL" to BmwValue.TIRE_TEMP_FRONT_LEFT,
@@ -297,23 +321,18 @@ private fun decoderFor(signal: String): Decoder? {
             checkedOnCar = label.checkedOnCar
         ) { data -> standardValue(signal, data)?.let { it / label.divisor } }
     }
-    val value = BmwValue.entries.firstOrNull { signal == "${it.ecu}:22${it.did}" } ?: return null
+    // The tires are not here: their DIDs make the charts of tireChart, one per quantity and not one per wheel.
+    val oil = BmwValue.OIL_TEMP
+    if (signal != "${oil.ecu}:22${oil.did}") return null
     return Decoder(
-        title = if (value == BmwValue.OIL_TEMP) "Oil temp" else tireTitle(value),
-        unit = if (value == BmwValue.OIL_TEMP) "°C" else "bar",
+        title = "Oil temp",
+        unit = "°C",
         stepped = true,
-        order = BMW_ORDER_BASE + value.ordinal,
-        minHoldMs = minHoldMsOf(value),
-        checkedOnCar = value != BmwValue.OIL_TEMP,
-        decode = value::decode
+        order = BMW_ORDER_BASE + oil.ordinal,
+        minHoldMs = OIL_MIN_HOLD_MS,
+        checkedOnCar = false,
+        decode = oil::decode
     )
-}
-
-private fun tireTitle(value: BmwValue): String = when (value) {
-    BmwValue.TIRE_FRONT_LEFT -> "Tire FL"
-    BmwValue.TIRE_FRONT_RIGHT -> "Tire FR"
-    BmwValue.TIRE_REAR_LEFT -> "Tire RL"
-    else -> "Tire RR"
 }
 
 /** The decoded value of a standard PID, or null if it cannot be decoded. */

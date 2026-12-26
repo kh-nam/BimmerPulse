@@ -44,6 +44,11 @@ class DriveChartsTest {
     private fun DriveCharts.chart(signal: String): DriveChart =
         charts.singleOrNull { it.signal == signal } ?: error("no single chart for $signal in ${charts.map { it.signal }}")
 
+    private fun DriveCharts.pressure(): DriveChart = chart(TIRE_PRESSURE_SIGNAL)
+
+    private fun DriveChart.line(wheel: String): ChartLine =
+        lines.singleOrNull { it.label.contains(wheel) } ?: error("no single line for $wheel in ${lines.map { it.label }}")
+
     private fun chartOf(vararg points: Pair<Long, Double>, stepped: Boolean = false) =
         DriveChart("010C", "RPM", "rpm", stepped, points.map { ChartPoint(it.first, it.second) })
 
@@ -95,7 +100,7 @@ class DriveChartsTest {
         val short = tire(t0 + 20_000, 2400).copy(data = listOf(0, 0, 0))
         val charts = buildDriveCharts(listOf(tire(t0, 2400), short, tire(t0 + 40_000, 2500)))
 
-        val points = charts.chart("29:22DC98").points
+        val points = charts.pressure().line("RR").points
         assertEquals(2, points.size)
         assertEquals(listOf(0L, 40_000L), points.map { it.elapsedMs })
     }
@@ -142,7 +147,7 @@ class DriveChartsTest {
     fun charts_are_ordered_dashboard_commands_then_other_commands_then_bmw_values() {
         // Deliberately jumbled.
         val samples = listOf(
-            // DC9A is the front right wheel, DC99 the front left one: the charts follow the order of the gauges.
+            // DC9A is the front right wheel, DC99 the front left one: the lines follow the order of the gauges.
             tire(t0, 2500, "29:22DC9A"), oil(t0 + 10, 90), tire(t0 + 20, 2400, "29:22DC99"), odometer(t0 + 30, 2000),
             referenceTorque(t0 + 40, 648), battery(t0 + 50, 12_600), coolant(t0 + 60, 90), throttle(t0 + 70, 0x80),
             speed(t0 + 80, 60), rpm(t0 + 90, 680)
@@ -152,9 +157,13 @@ class DriveChartsTest {
 
         assertEquals(
             // The odometer is a dashboard command (a gauge polls it), the reference torque is not.
-            listOf("010C", "010D", "0111", "0105", "0142", "01A6", "0163", "18:22DA25", "29:22DC99", "29:22DC9A"),
+            listOf("010C", "010D", "0111", "0105", "0142", "01A6", "0163", "18:22DA25", TIRE_PRESSURE_SIGNAL),
             charts.charts.map { it.signal }
         )
+        val wheels = charts.pressure().lines.map { it.label }
+        assertEquals(2, wheels.size)
+        assertTrue(wheels.toString(), wheels[0].contains("FL"))
+        assertTrue(wheels.toString(), wheels[1].contains("FR"))
     }
 
     // ---- values, units, titles ----
@@ -172,7 +181,7 @@ class DriveChartsTest {
         assertEquals(60.0, charts.chart("010D").points.single().value, 0.001)
         assertEquals(90.0, charts.chart("0105").points.single().value, 0.001)
         assertEquals(12.6, charts.chart("0142").points.single().value, 0.001)
-        assertEquals(2.4, charts.chart("29:22DC98").points.single().value, 0.001)
+        assertEquals(2.4, charts.pressure().points.single().value, 0.001)
         assertEquals(95.0, charts.chart("18:22DA25").points.single().value, 0.001)
     }
 
@@ -194,7 +203,7 @@ class DriveChartsTest {
         assertEquals("°C", charts.chart("0105").unit)
         assertEquals("V", charts.chart("0142").unit)
         assertEquals("°C", charts.chart("18:22DA25").unit)
-        assertEquals("bar", charts.chart("29:22DC98").unit)
+        assertEquals("bar", charts.pressure().unit)
     }
 
     @Test
@@ -206,7 +215,8 @@ class DriveChartsTest {
             )
         )
 
-        assertEquals(8, charts.charts.size)
+        // the two wheels share one pressure chart
+        assertEquals(7, charts.charts.size)
         charts.charts.forEach { assertTrue("title of ${it.signal}", it.title.isNotBlank()) }
     }
 
@@ -225,7 +235,7 @@ class DriveChartsTest {
         assertFalse(charts.chart("010D").stepped)
         assertFalse(charts.chart("0105").stepped)
         assertTrue(charts.chart("18:22DA25").stepped)
-        assertTrue(charts.chart("29:22DC98").stepped)
+        assertTrue(charts.pressure().stepped)
         assertTrue(charts.chart("011F").stepped)
         assertTrue(charts.chart("0163").stepped)
         assertTrue(charts.chart("01A6").stepped)
