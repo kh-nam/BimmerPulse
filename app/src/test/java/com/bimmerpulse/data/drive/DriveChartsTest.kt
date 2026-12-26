@@ -142,7 +142,8 @@ class DriveChartsTest {
     fun charts_are_ordered_dashboard_commands_then_other_commands_then_bmw_values() {
         // Deliberately jumbled.
         val samples = listOf(
-            tire(t0, 2500, "29:22DC99"), oil(t0 + 10, 90), tire(t0 + 20, 2400, "29:22DC98"), odometer(t0 + 30, 2000),
+            // DC9A is the front right wheel, DC99 the front left one: the charts follow the order of the gauges.
+            tire(t0, 2500, "29:22DC9A"), oil(t0 + 10, 90), tire(t0 + 20, 2400, "29:22DC99"), odometer(t0 + 30, 2000),
             referenceTorque(t0 + 40, 648), battery(t0 + 50, 12_600), coolant(t0 + 60, 90), throttle(t0 + 70, 0x80),
             speed(t0 + 80, 60), rpm(t0 + 90, 680)
         )
@@ -151,7 +152,7 @@ class DriveChartsTest {
 
         assertEquals(
             // The odometer is a dashboard command (a gauge polls it), the reference torque is not.
-            listOf("010C", "010D", "0111", "0105", "0142", "01A6", "0163", "18:22DA25", "29:22DC98", "29:22DC99"),
+            listOf("010C", "010D", "0111", "0105", "0142", "01A6", "0163", "18:22DA25", "29:22DC99", "29:22DC9A"),
             charts.charts.map { it.signal }
         )
     }

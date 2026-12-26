@@ -39,10 +39,11 @@ class DriveChartLabelsTest {
         Case(GaugeId.FUEL_LEVEL, "012F", listOf(0x80), 128 * 100.0 / 255.0),
         Case(GaugeId.RUN_TIME, "011F", listOf(0x02, 0x59), 601 / 60.0), // 601 s
         Case(GaugeId.OIL_TEMP, "18:22DA25", listOf(0x00, 0x8A), 90.0),
-        Case(GaugeId.TIRE_FL, "29:22DC98", listOf(0, 0, 0, 0, 0, 0x09, 0x60, 0), 2.4),
-        Case(GaugeId.TIRE_FR, "29:22DC99", listOf(0, 0, 0, 0, 0, 0x09, 0x60, 0), 2.4),
-        Case(GaugeId.TIRE_RL, "29:22DC9A", listOf(0, 0, 0, 0, 0, 0x09, 0x60, 0), 2.4),
-        Case(GaugeId.TIRE_RR, "29:22DC9B", listOf(0, 0, 0, 0, 0, 0x09, 0x60, 0), 2.4),
+        // The DIDs of the wheels (verified on the car): DC99 front left, DC9A front right, DC9B rear left, DC98 rear right.
+        Case(GaugeId.TIRE_FL, "29:22DC99", listOf(0, 0, 0, 0, 0, 0x09, 0x60, 0), 2.4),
+        Case(GaugeId.TIRE_FR, "29:22DC9A", listOf(0, 0, 0, 0, 0, 0x09, 0x60, 0), 2.4),
+        Case(GaugeId.TIRE_RL, "29:22DC9B", listOf(0, 0, 0, 0, 0, 0x09, 0x60, 0), 2.4),
+        Case(GaugeId.TIRE_RR, "29:22DC98", listOf(0, 0, 0, 0, 0, 0x09, 0x60, 0), 2.4),
         Case(GaugeId.ODOMETER, "01A6", listOf(0x00, 0x03, 0x94, 0x47), 23_456.7),
         Case(GaugeId.FUEL_RATE, "019D", listOf(0x00, 0x36, 0x00, 0x36), 1.08),
         Case(GaugeId.ENGINE_FRICTION, "018E", listOf(0x81), 4.0),
@@ -97,6 +98,31 @@ class DriveChartLabelsTest {
         cases.forEach { c ->
             assertEquals("title of ${c.gauge}", c.gauge.spec.label, allCases.chart(c.signal).title)
         }
+    }
+
+    @Test
+    fun the_tire_charts_are_titled_with_the_wheel_of_their_did() {
+        val tire = listOf(0, 0, 0, 0, 0, 0x09, 0xF6, 0x42)
+        val charts = buildDriveCharts(
+            listOf("29:22DC99", "29:22DC9A", "29:22DC9B", "29:22DC98").mapIndexed { i, signal -> DriveSample(t0 + i * 100L, signal, tire) }
+        )
+
+        assertEquals("Tire FL", charts.chart("29:22DC99").title)
+        assertEquals("Tire FR", charts.chart("29:22DC9A").title)
+        assertEquals("Tire RL", charts.chart("29:22DC9B").title)
+        assertEquals("Tire RR", charts.chart("29:22DC98").title)
+        charts.charts.forEach { assertEquals(it.signal, 2.55, it.points.single().value, 1e-9) }
+    }
+
+    @Test
+    fun stored_tire_samples_keep_their_raw_bytes_and_get_the_new_titles() {
+        // A sample stored before the change under the signal "29:22DC98" is read as what that DID is now: the rear right wheel.
+        val stored = DriveSample(t0, "29:22DC98", listOf(0x26, 0xD6, 0xAD, 0x6D, 0xD0, 0x09, 0xF6, 0x42))
+
+        val chart = buildDriveCharts(listOf(stored)).chart("29:22DC98")
+
+        assertEquals("Tire RR", chart.title)
+        assertEquals(2.55, chart.points.single().value, 1e-9)
     }
 
     @Test
@@ -328,7 +354,7 @@ class DriveChartLabelsTest {
         fun tire(offsetMs: Long, signal: String) =
             DriveSample(t0 + offsetMs, signal, listOf(0, 0, 0, 0, 0, 0x09, 0x60, 0))
         val samples = listOf(
-            tire(0, "29:22DC99"), DriveSample(t0 + 10, "18:22DA25", listOf(0x00, 0x8A)), tire(20, "29:22DC98"),
+            tire(0, "29:22DC9A"), DriveSample(t0 + 10, "18:22DA25", listOf(0x00, 0x8A)), tire(20, "29:22DC99"),
             DriveSample(t0 + 30, "01A6", listOf(0, 0, 0x07, 0xD0)), DriveSample(t0 + 40, "0163", listOf(0x02, 0x88)),
             DriveSample(t0 + 50, "0142", listOf(0x39, 0x38)), DriveSample(t0 + 60, "0105", listOf(0x5C)),
             DriveSample(t0 + 70, "0111", listOf(0x80)), baro(75, 100), manifold(80, 93), speed(90), rpm(100)
@@ -337,7 +363,7 @@ class DriveChartLabelsTest {
         val charts = buildDriveCharts(samples)
 
         assertEquals(
-            listOf("010C", "010D", "boost", "010B", "0111", "0105", "0142", "01A6", "0163", "18:22DA25", "29:22DC98", "29:22DC99"),
+            listOf("010C", "010D", "boost", "010B", "0111", "0105", "0142", "01A6", "0163", "18:22DA25", "29:22DC99", "29:22DC9A"),
             charts.charts.map { it.signal }
         )
     }

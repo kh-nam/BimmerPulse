@@ -37,27 +37,27 @@ class BmwDriveReaderTireTempTest {
     )
     private val tireDids = setOf(Asked("29", "DC98"), Asked("29", "DC99"), Asked("29", "DC9A"), Asked("29", "DC9B"))
 
-    /** Data after "62 DC 98" of a real answer: 2.600 bar (bytes 5-6) and 0x42 = 66 F (byte 7). */
+    /** Data after "62 DC 99" (front left) of a real-looking answer: 2.600 bar (bytes 5-6) and 0x42 = 66 - 50 = 16 degrees C (byte 7). */
     private val captured = listOf(
         0x26, 0xD9, 0xC1, 0x13, 0xD3, 0x0A, 0x28, 0x42, 0x0A, 0x28, 0x11, 0x94, 0x64, 0x00, 0xFF, 0x00, 0x64,
         0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x03, 0xFF, 0xFF
     )
 
-    /** The real answer with another pressure (millibar) and temperature (F). */
-    private fun tireData(millibar: Int, fahrenheit: Int) = captured.toMutableList().also {
+    /** The real answer with another pressure (millibar) and temperature (degrees C, stored as degrees + 50). */
+    private fun tireData(millibar: Int, celsius: Int) = captured.toMutableList().also {
         it[5] = millibar shr 8
         it[6] = millibar and 0xFF
-        it[7] = fahrenheit
+        it[7] = celsius + 50
     }
 
-    // FL 2.6 bar / 66 F, FR 2.5 bar / 68 F, RL 2.4 bar / 70 F, RR 2.3 bar / 72 F.
+    // FL 2.6 bar / 16 C, FR 2.5 bar / 18 C, RL 2.4 bar / 20 C, RR 2.3 bar / 22 C.
     private val expectedBar = mapOf(
         BmwValue.TIRE_FRONT_LEFT to 2.6, BmwValue.TIRE_FRONT_RIGHT to 2.5,
         BmwValue.TIRE_REAR_LEFT to 2.4, BmwValue.TIRE_REAR_RIGHT to 2.3
     )
     private val expectedCelsius = mapOf(
-        BmwValue.TIRE_TEMP_FRONT_LEFT to 18.8888888889, BmwValue.TIRE_TEMP_FRONT_RIGHT to 20.0,
-        BmwValue.TIRE_TEMP_REAR_LEFT to 21.1111111111, BmwValue.TIRE_TEMP_REAR_RIGHT to 22.2222222222
+        BmwValue.TIRE_TEMP_FRONT_LEFT to 16.0, BmwValue.TIRE_TEMP_FRONT_RIGHT to 18.0,
+        BmwValue.TIRE_TEMP_REAR_LEFT to 20.0, BmwValue.TIRE_TEMP_REAR_RIGHT to 22.0
     )
 
     private class Rig(private val scope: TestScope, var gauged: Set<BmwValue>) {
@@ -117,9 +117,9 @@ class BmwDriveReaderTireTempTest {
     private fun Rig.answerCaptured() = answer(BmwValue.TIRE_FRONT_LEFT, Answer.Data(captured))
 
     private fun Rig.answerTires() {
-        pressures.zip(listOf(66, 68, 70, 72)).forEach { (tire, fahrenheit) ->
+        pressures.zip(listOf(16, 18, 20, 22)).forEach { (tire, celsius) ->
             val millibar = Math.round(expectedBar.getValue(tire) * 1000).toInt()
-            answer(tire, Answer.Data(tireData(millibar, fahrenheit)))
+            answer(tire, Answer.Data(tireData(millibar, celsius)))
         }
     }
 
@@ -135,9 +135,9 @@ class BmwDriveReaderTireTempTest {
 
         delay(60_000)
 
-        assertTrue("${rig.car.asked}", rig.asked(Asked("29", "DC98")) >= 2)
-        assertEquals(setOf(Asked("29", "DC98")), rig.car.asked.toSet())
-        assertEquals(18.8888888889, rig.values.getValue(BmwValue.TIRE_TEMP_FRONT_LEFT), 1e-6)
+        assertTrue("${rig.car.asked}", rig.asked(Asked("29", "DC99")) >= 2)
+        assertEquals(setOf(Asked("29", "DC99")), rig.car.asked.toSet())
+        assertEquals(16.0, rig.values.getValue(BmwValue.TIRE_TEMP_FRONT_LEFT), 1e-6)
     }
 
     @Test
@@ -149,8 +149,8 @@ class BmwDriveReaderTireTempTest {
         delay(60_000)
 
         assertTrue("${rig.car.asked}", rig.car.asked.isNotEmpty())
-        assertEquals(setOf(Asked("29", "DC9B")), rig.car.asked.toSet())
-        assertEquals(22.2222222222, rig.values.getValue(BmwValue.TIRE_TEMP_REAR_RIGHT), 1e-6)
+        assertEquals(setOf(Asked("29", "DC98")), rig.car.asked.toSet())
+        assertEquals(22.0, rig.values.getValue(BmwValue.TIRE_TEMP_REAR_RIGHT), 1e-6)
     }
 
     @Test
@@ -162,9 +162,32 @@ class BmwDriveReaderTireTempTest {
 
         delay(60_000)
 
-        assertTrue("${rig.car.asked}", rig.asked(Asked("29", "DC99")) >= 2)
-        assertEquals(20.0, rig.values.getValue(BmwValue.TIRE_TEMP_FRONT_RIGHT), 1e-6)
+        assertTrue("${rig.car.asked}", rig.asked(Asked("29", "DC9A")) >= 2)
+        assertEquals(18.0, rig.values.getValue(BmwValue.TIRE_TEMP_FRONT_RIGHT), 1e-6)
         assertTrue("${rig.recorded}", rig.recorded.isEmpty())
+    }
+
+    @Test
+    fun every_wheel_gauge_asks_the_did_of_its_own_wheel() = runTest {
+        val didOf = mapOf(
+            BmwValue.TIRE_FRONT_LEFT to "DC99", BmwValue.TIRE_FRONT_RIGHT to "DC9A",
+            BmwValue.TIRE_REAR_LEFT to "DC9B", BmwValue.TIRE_REAR_RIGHT to "DC98",
+            BmwValue.TIRE_TEMP_FRONT_LEFT to "DC99", BmwValue.TIRE_TEMP_FRONT_RIGHT to "DC9A",
+            BmwValue.TIRE_TEMP_REAR_LEFT to "DC9B", BmwValue.TIRE_TEMP_REAR_RIGHT to "DC98"
+        )
+        didOf.forEach { (value, did) ->
+            val rig = rig(setOf(value))
+            // The answer of this DID: 2.55 bar (09F6) and 0x3C = 10 degrees C.
+            rig.car.answers["29 $did"] = Answer.Data(captured.toMutableList().also { it[5] = 0x09; it[6] = 0xF6; it[7] = 0x3C })
+            rig.start()
+
+            delay(30_000)
+
+            assertEquals("$value", setOf(Asked("29", did)), rig.car.asked.toSet())
+            assertEquals("$value", if (value in temps) 10.0 else 2.55, rig.values.getValue(value), 1e-9)
+            rig.gauged = emptySet()
+            delay(5_000)
+        }
     }
 
     // ---- pressure and temperature of the same tire ----
@@ -178,8 +201,8 @@ class BmwDriveReaderTireTempTest {
         delay(60_000)
 
         assertEquals(2.6, rig.values.getValue(BmwValue.TIRE_FRONT_LEFT), 1e-9)
-        assertEquals(18.8888888889, rig.values.getValue(BmwValue.TIRE_TEMP_FRONT_LEFT), 1e-6)
-        assertEquals(setOf(Asked("29", "DC98")), rig.car.asked.toSet())
+        assertEquals(16.0, rig.values.getValue(BmwValue.TIRE_TEMP_FRONT_LEFT), 1e-6)
+        assertEquals(setOf(Asked("29", "DC99")), rig.car.asked.toSet())
     }
 
     @Test
@@ -190,7 +213,7 @@ class BmwDriveReaderTireTempTest {
 
         delay(120_000)
 
-        val times = rig.askedAt(Asked("29", "DC98"))
+        val times = rig.askedAt(Asked("29", "DC99"))
         // The pace of one tire gauge is one read every 20 s; a second read for the temperature would show up as
         // two reads close together.
         assertTrue("$times", times.size in 5..7)
@@ -203,7 +226,7 @@ class BmwDriveReaderTireTempTest {
         pressureOnly.answerTires()
         pressureOnly.start()
         delay(120_000)
-        val withoutTemperature = pressureOnly.asked(Asked("29", "DC9A"))
+        val withoutTemperature = pressureOnly.asked(Asked("29", "DC9B"))
         assertTrue("$withoutTemperature", withoutTemperature >= 5)
 
         // Same car, same time, now with the temperature gauge as well.
@@ -212,7 +235,7 @@ class BmwDriveReaderTireTempTest {
         both.start()
         delay(120_000)
 
-        assertTrue("${both.asked(Asked("29", "DC9A"))} vs $withoutTemperature", both.asked(Asked("29", "DC9A")) <= withoutTemperature + 1)
+        assertTrue("${both.asked(Asked("29", "DC9B"))} vs $withoutTemperature", both.asked(Asked("29", "DC9B")) <= withoutTemperature + 1)
     }
 
     @Test
@@ -242,7 +265,7 @@ class BmwDriveReaderTireTempTest {
         delay(60_000)
 
         assertEquals(2.5, rig.values.getValue(BmwValue.TIRE_FRONT_RIGHT), 1e-9)
-        assertEquals(20.0, rig.values.getValue(BmwValue.TIRE_TEMP_FRONT_RIGHT), 1e-6)
+        assertEquals(18.0, rig.values.getValue(BmwValue.TIRE_TEMP_FRONT_RIGHT), 1e-6)
         assertEquals(2.4, rig.values.getValue(BmwValue.TIRE_REAR_LEFT), 1e-9)
         // Nobody shows the temperature of the rear left tire.
         assertFalse(BmwValue.TIRE_TEMP_REAR_LEFT in rig.values.keys)
@@ -254,12 +277,12 @@ class BmwDriveReaderTireTempTest {
         rig.answerCaptured()
         rig.start()
         delay(30_000)
-        assertEquals(18.8888888889, rig.values.getValue(BmwValue.TIRE_TEMP_FRONT_LEFT), 1e-6)
+        assertEquals(16.0, rig.values.getValue(BmwValue.TIRE_TEMP_FRONT_LEFT), 1e-6)
 
-        rig.answer(BmwValue.TIRE_FRONT_LEFT, Answer.Data(tireData(2600, 68)))
+        rig.answer(BmwValue.TIRE_FRONT_LEFT, Answer.Data(tireData(2600, 18)))
         delay(60_000)
 
-        assertEquals(20.0, rig.values.getValue(BmwValue.TIRE_TEMP_FRONT_LEFT), 1e-6)
+        assertEquals(18.0, rig.values.getValue(BmwValue.TIRE_TEMP_FRONT_LEFT), 1e-6)
     }
 
     // ---- nothing shown ----
@@ -316,7 +339,7 @@ class BmwDriveReaderTireTempTest {
 
         delay(60_000)
 
-        assertTrue("never asked", rig.asked(Asked("29", "DC98")) >= 1)
+        assertTrue("never asked", rig.asked(Asked("29", "DC99")) >= 1)
         assertFalse("${rig.values}", BmwValue.TIRE_TEMP_FRONT_LEFT in rig.values.keys)
         assertTrue("${rig.values}", rig.values.isEmpty())
     }
@@ -344,7 +367,7 @@ class BmwDriveReaderTireTempTest {
 
         delay(60_000)
 
-        assertTrue("never asked", rig.asked(Asked("29", "DC98")) >= 1)
+        assertTrue("never asked", rig.asked(Asked("29", "DC99")) >= 1)
         assertEquals(2.6, rig.values.getValue(BmwValue.TIRE_FRONT_LEFT), 1e-9)
         assertFalse("${rig.values}", BmwValue.TIRE_TEMP_FRONT_LEFT in rig.values.keys)
     }
@@ -359,9 +382,9 @@ class BmwDriveReaderTireTempTest {
         delay(60_000)
 
         assertFalse("${rig.values}", BmwValue.TIRE_TEMP_FRONT_RIGHT in rig.values.keys)
-        assertEquals(18.8888888889, rig.values.getValue(BmwValue.TIRE_TEMP_FRONT_LEFT), 1e-6)
-        assertEquals(21.1111111111, rig.values.getValue(BmwValue.TIRE_TEMP_REAR_LEFT), 1e-6)
-        assertEquals(22.2222222222, rig.values.getValue(BmwValue.TIRE_TEMP_REAR_RIGHT), 1e-6)
+        assertEquals(16.0, rig.values.getValue(BmwValue.TIRE_TEMP_FRONT_LEFT), 1e-6)
+        assertEquals(20.0, rig.values.getValue(BmwValue.TIRE_TEMP_REAR_LEFT), 1e-6)
+        assertEquals(22.0, rig.values.getValue(BmwValue.TIRE_TEMP_REAR_RIGHT), 1e-6)
     }
 
     @Test
@@ -370,14 +393,14 @@ class BmwDriveReaderTireTempTest {
         rig.answerCaptured()
         rig.start()
         delay(30_000)
-        assertEquals(18.8888888889, rig.values.getValue(BmwValue.TIRE_TEMP_FRONT_LEFT), 1e-6)
-        val before = rig.asked(Asked("29", "DC98"))
+        assertEquals(16.0, rig.values.getValue(BmwValue.TIRE_TEMP_FRONT_LEFT), 1e-6)
+        val before = rig.asked(Asked("29", "DC99"))
 
         rig.answer(BmwValue.TIRE_FRONT_LEFT, Answer.NoData)
         delay(60_000)
 
-        assertTrue("the failing read never happened", rig.asked(Asked("29", "DC98")) > before)
-        assertEquals(18.8888888889, rig.values.getValue(BmwValue.TIRE_TEMP_FRONT_LEFT), 1e-6)
+        assertTrue("the failing read never happened", rig.asked(Asked("29", "DC99")) > before)
+        assertEquals(16.0, rig.values.getValue(BmwValue.TIRE_TEMP_FRONT_LEFT), 1e-6)
     }
 
     // ---- mock adapter ----

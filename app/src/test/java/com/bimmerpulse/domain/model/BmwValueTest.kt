@@ -18,10 +18,25 @@ class BmwValueTest {
         // Oil, four pressures and four temperatures (a tire's temperature is in the answer of its pressure).
         assertEquals(9, BmwValue.entries.size)
         assertEquals("18" to "DA25", BmwValue.OIL_TEMP.ecu to BmwValue.OIL_TEMP.did)
-        assertEquals("29" to "DC98", BmwValue.TIRE_FRONT_LEFT.ecu to BmwValue.TIRE_FRONT_LEFT.did)
-        assertEquals("29" to "DC99", BmwValue.TIRE_FRONT_RIGHT.ecu to BmwValue.TIRE_FRONT_RIGHT.did)
-        assertEquals("29" to "DC9A", BmwValue.TIRE_REAR_LEFT.ecu to BmwValue.TIRE_REAR_LEFT.did)
-        assertEquals("29" to "DC9B", BmwValue.TIRE_REAR_RIGHT.ecu to BmwValue.TIRE_REAR_RIGHT.did)
+        // Verified against two photos of the car's tire screen: the DIDs run rear right, front left, front right, rear left.
+        assertEquals("29" to "DC99", BmwValue.TIRE_FRONT_LEFT.ecu to BmwValue.TIRE_FRONT_LEFT.did)
+        assertEquals("29" to "DC9A", BmwValue.TIRE_FRONT_RIGHT.ecu to BmwValue.TIRE_FRONT_RIGHT.did)
+        assertEquals("29" to "DC9B", BmwValue.TIRE_REAR_LEFT.ecu to BmwValue.TIRE_REAR_LEFT.did)
+        assertEquals("29" to "DC98", BmwValue.TIRE_REAR_RIGHT.ecu to BmwValue.TIRE_REAR_RIGHT.did)
+    }
+
+    @Test
+    fun the_four_tires_use_four_different_dids() {
+        assertEquals(4, pressures.map { it.did }.toSet().size)
+        assertEquals(setOf("DC98", "DC99", "DC9A", "DC9B"), pressures.map { it.did }.toSet())
+    }
+
+    @Test
+    fun a_tire_pressure_of_a_realistic_answer_is_decoded_for_every_wheel() {
+        // Data after "62 DC 99": bytes 5-6 = 0x09F6 = 2550 millibar, byte 7 is the temperature.
+        val data = listOf(0x26, 0xD6, 0xAD, 0x6D, 0xD0, 0x09, 0xF6, 0x39, 0x09, 0xF6, 0x11, 0x94)
+
+        pressures.forEach { assertEquals("$it", 2.55, it.decode(data)!!, 1e-9) }
     }
 
     @Test

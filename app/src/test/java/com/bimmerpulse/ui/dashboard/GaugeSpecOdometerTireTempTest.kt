@@ -81,8 +81,28 @@ class GaugeSpecOdometerTireTempTest {
     }
 
     @Test
-    fun the_tire_temperatures_are_not_checked_on_a_car_yet() {
-        temps.keys.forEach { assertFalse("$it", it.spec.checkedOnCar) }
+    fun the_tire_temperatures_are_checked_on_the_car() {
+        temps.keys.forEach { assertTrue("$it", it.spec.checkedOnCar) }
+    }
+
+    @Test
+    fun the_note_of_a_tire_temperature_no_longer_says_that_the_byte_is_not_verified() {
+        temps.keys.forEach {
+            val note = it.spec.note.orEmpty().lowercase()
+            assertTrue("$it has no note", note.isNotBlank())
+            assertFalse("$it: $note", note.contains("not verified"))
+            assertFalse("$it: $note", note.contains("unverified"))
+            assertFalse("$it: $note", note.contains("not checked"))
+            assertTrue("$it: $note", note.contains("temperature"))
+        }
+    }
+
+    @Test
+    fun the_tire_temperature_notes_name_their_own_wheel() {
+        assertTrue(GaugeId.TIRE_TEMP_FL.spec.note.orEmpty().contains("front left", ignoreCase = true))
+        assertTrue(GaugeId.TIRE_TEMP_FR.spec.note.orEmpty().contains("front right", ignoreCase = true))
+        assertTrue(GaugeId.TIRE_TEMP_RL.spec.note.orEmpty().contains("rear left", ignoreCase = true))
+        assertTrue(GaugeId.TIRE_TEMP_RR.spec.note.orEmpty().contains("rear right", ignoreCase = true))
     }
 
     @Test
@@ -135,6 +155,12 @@ class GaugeSpecOdometerTireTempTest {
     @Test
     fun all_the_other_gauges_have_no_thousands_separator() {
         GaugeId.entries.filter { it != GaugeId.ODOMETER }.forEach { assertFalse("$it", it.spec.grouping) }
+    }
+
+    @Test
+    fun only_the_oil_temperature_of_the_bmw_gauges_stays_unchecked() {
+        val bmw = listOf(GaugeId.OIL_TEMP) + temps.keys + listOf(GaugeId.TIRE_FL, GaugeId.TIRE_FR, GaugeId.TIRE_RL, GaugeId.TIRE_RR)
+        assertEquals(listOf(GaugeId.OIL_TEMP), bmw.filter { !it.spec.checkedOnCar })
     }
 
     @Test

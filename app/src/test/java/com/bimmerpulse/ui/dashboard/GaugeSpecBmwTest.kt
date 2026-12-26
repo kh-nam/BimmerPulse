@@ -61,6 +61,26 @@ class GaugeSpecBmwTest {
     }
 
     @Test
+    fun a_tire_gauge_is_labelled_with_the_wheel_whose_value_it_shows() {
+        assertEquals("Tire FL", GaugeId.TIRE_FL.spec.label)
+        assertEquals("Tire FR", GaugeId.TIRE_FR.spec.label)
+        assertEquals("Tire RL", GaugeId.TIRE_RL.spec.label)
+        assertEquals("Tire RR", GaugeId.TIRE_RR.spec.label)
+        val onlyFrontLeft = SensorMetrics(bmwValues = mapOf(BmwValue.TIRE_FRONT_LEFT to 2.55))
+        assertEquals(2.55, GaugeId.TIRE_FL.spec.value(onlyFrontLeft)!!, 1e-9)
+        assertNull(GaugeId.TIRE_FR.spec.value(onlyFrontLeft))
+        assertNull(GaugeId.TIRE_RL.spec.value(onlyFrontLeft))
+        assertNull(GaugeId.TIRE_RR.spec.value(onlyFrontLeft))
+    }
+
+    @Test
+    fun the_tire_temperature_gauges_are_checked_on_the_car_like_the_pressures() {
+        listOf(GaugeId.TIRE_TEMP_FL, GaugeId.TIRE_TEMP_FR, GaugeId.TIRE_TEMP_RL, GaugeId.TIRE_TEMP_RR).forEach {
+            assertEquals("$it", true, it.spec.checkedOnCar)
+        }
+    }
+
+    @Test
     fun the_gauges_have_distinct_labels_units_and_a_sensible_scale() {
         val specs = allBmw.keys.map { it.spec }
 

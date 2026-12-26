@@ -111,7 +111,7 @@ class BmwDriveReader(
         flowHeaderSet = false
         flowDataEcu = null
         list = try {
-            dids()
+            dids().filter { (it.ecu to it.did) !in LEFT_OUT_DIDS }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -287,6 +287,13 @@ class BmwDriveReader(
             BmwValue.TIRE_TEMP_REAR_RIGHT to 17.0
         )
         val TIRE_DIDS = setOf("DC98", "DC99", "DC9A", "DC9B")
+
+        /**
+         * (ecu, did) not read while driving. Experiment (2026-12-26): after the 13-frame answer of 18 DA65 the
+         * answers of the normal poll took twice as long (about 110 -> 220 ms) in both car logs. Remove it again if
+         * the gauges stay fast without it, or add other DIDs that do the same.
+         */
+        val LEFT_OUT_DIDS = setOf("18" to "DA65")
 
         /** They hold dates and mileage-like numbers. */
         val HISTORY_DIDS = setOf("DC96", "DC97", "DC9C", "DC9D", "DC9F", "DCF1", "DCF2", "DCF3")

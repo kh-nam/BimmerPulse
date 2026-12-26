@@ -144,8 +144,8 @@ private fun tireSpec(label: String, note: String, value: BmwValue) = GaugeSpec(
 ) { it.bmwValues[value] }
 
 private fun tireTempSpec(label: String, position: String, value: BmwValue) = GaugeSpec(
-    label, "°C", 0, -10.0, 60.0, checkedOnCar = false,
-    note = "$position tire temperature (BMW value, byte not verified on a car)"
+    label, "°C", 0, -10.0, 60.0,
+    note = "$position tire temperature (BMW value)"
 ) { it.bmwValues[value] }
 
 /** One dashboard gauge in its chosen style. */

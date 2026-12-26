@@ -34,7 +34,7 @@ class BmwDriveReaderGaugeTest {
 
     private val oil = DidRequest("18", "DA25", "Engine oil temperature")
     private val fluid = DidRequest("18", "DA12")
-    private val tireFl = DidRequest("29", "DC98")
+    private val tireFl = DidRequest("29", "DC99") // the DID of the front left tire
 
     private val allTires = listOf(
         BmwValue.TIRE_FRONT_LEFT, BmwValue.TIRE_FRONT_RIGHT, BmwValue.TIRE_REAR_LEFT, BmwValue.TIRE_REAR_RIGHT
@@ -178,7 +178,7 @@ class BmwDriveReaderGaugeTest {
         assertTrue("$times", times.size in 5..7)
         assertAllWithin(gaps(times), 19_000L..23_000L)
         assertEquals(2.4, rig.values.getValue(BmwValue.TIRE_FRONT_LEFT), 1e-9)
-        assertEquals(setOf(Asked("29", "DC98")), rig.car.asked.toSet())
+        assertEquals(setOf(Asked("29", "DC99")), rig.car.asked.toSet())
     }
 
     @Test
@@ -301,7 +301,7 @@ class BmwDriveReaderGaugeTest {
         delay(60_000)
 
         val oilSamples = rig.recorded.filter { it.signal == "18:22DA25" }
-        val tireSamples = rig.recorded.filter { it.signal == "29:22DC98" }
+        val tireSamples = rig.recorded.filter { it.signal == "29:22DC99" }
         assertTrue("${rig.recorded.size}", oilSamples.size >= rig.asked(BmwValue.OIL_TEMP) - 1 && oilSamples.size >= 4)
         assertTrue(oilSamples.all { it.data == oilBytes.toList() })
         assertTrue(tireSamples.isNotEmpty())
@@ -546,8 +546,8 @@ class BmwDriveReaderGaugeTest {
     @Test
     fun an_answer_with_missing_frames_gives_no_value() = runTest {
         val rig = rig(gauged = setOf(BmwValue.TIRE_FRONT_LEFT))
-        val payload = listOf(0x62, 0xDC, 0x98) + tireBytes(BmwValue.TIRE_FRONT_LEFT).toList()
-        rig.car.overrides["22DC98"] = FakeBmwAdapter.longAnswer("29", payload).take(1).joinToString("\r") // the 2nd frame is missing
+        val payload = listOf(0x62, 0xDC, 0x99) + tireBytes(BmwValue.TIRE_FRONT_LEFT).toList()
+        rig.car.overrides["22DC99"] = FakeBmwAdapter.longAnswer("29", payload).take(1).joinToString("\r") // the 2nd frame is missing
         rig.start()
 
         delay(60_000)
