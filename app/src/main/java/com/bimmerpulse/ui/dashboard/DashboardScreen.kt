@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.MoreVert
 import com.bimmerpulse.domain.model.BluetoothDeviceModel
+import com.bimmerpulse.domain.model.GaugeId
 import com.bimmerpulse.domain.model.GaugeStyle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -195,7 +196,11 @@ fun DashboardContent(
             items(
                 state.layout.items,
                 key = { it.id.name },
-                span = { GridItemSpan(if (it.style == GaugeStyle.ARC) ARC_SPAN else TILE_SPAN) }
+                span = {
+                    // The tires tile has eight values: it takes the place of an arc gauge.
+                    val wide = it.style == GaugeStyle.ARC || it.id == GaugeId.TIRES
+                    GridItemSpan(if (wide) ARC_SPAN else TILE_SPAN)
+                }
             ) { item ->
                 Gauge(item, metrics, state.alerts, stale, modifier = Modifier.animateItem())
             }
