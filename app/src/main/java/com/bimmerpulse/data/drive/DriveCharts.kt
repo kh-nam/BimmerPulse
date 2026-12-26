@@ -20,7 +20,11 @@ private const val TIRE_MIN_HOLD_MS = 180_000L
 data class ChartPoint(val elapsedMs: Long, val value: Double)
 
 /** One line of a chart: [label] names it (empty for the only line of an ordinary chart). */
-data class ChartLine(val label: String, val points: List<ChartPoint>)
+data class ChartLine(val label: String, val points: List<ChartPoint>) {
+    /** The range of this line alone; NaN without points. Worked out once: the chart card shows it per wheel. */
+    val min: Double by lazy { points.minOfOrNull { it.value } ?: Double.NaN }
+    val max: Double by lazy { points.maxOfOrNull { it.value } ?: Double.NaN }
+}
 
 /** The signals of the charts that hold one line per wheel. */
 const val TIRE_TEMP_SIGNAL = "tire-temp"

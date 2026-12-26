@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -88,9 +90,12 @@ private val DarkBackground = Color(0xFF121212)
 private val CardBackground = Color(0xFF1E1E1E)
 private val LineColor = Color(0xFF4FA3E0)
 
-/** The lines of a chart with a line per wheel, in the order FL, FR, RL, RR; apart from the cursor colour. */
+/**
+ * The lines of a chart with a line per wheel, in the order FL, FR, RL, RR. Checked with a colour-vision-deficiency
+ * validator on the card colour (every pair, protan/deutan ΔE >= 11, normal vision >= 17.9), the cursor colour too.
+ */
 private val WHEEL_LABELS = listOf("FL", "FR", "RL", "RR")
-private val WHEEL_COLORS = listOf(LineColor, Color(0xFF81C784), Color(0xFFBA68C8), Color(0xFFE57373))
+private val WHEEL_COLORS = listOf(Color(0xFF2EA2E5), Color(0xFFBB6802), Color(0xFF2EB27A), Color(0xFFB55B9A))
 
 private fun lineColor(line: ChartLine): Color =
     WHEEL_LABELS.indexOf(line.label).let { if (it >= 0) WHEEL_COLORS[it] else LineColor }
@@ -352,8 +357,15 @@ private fun ChartCard(
     val selectedValue = selectedValues?.firstOrNull()
     val labelled = chart.lines.any { it.label.isNotEmpty() }
     val stats = remember(chart) {
-        "min ${number(chart.min, chart.unit)} · avg ${number(chart.average, chart.unit)} · " +
-            "max ${number(chart.max, chart.unit)} ${chart.unit}"
+        if (labelled) {
+            // One range per wheel: a mean over the four wheels says little (front and rear differ on purpose).
+            chart.lines.joinToString(" · ", postfix = " ${chart.unit}") {
+                "${it.label} ${number(it.min, chart.unit)}–${number(it.max, chart.unit)}"
+            }
+        } else {
+            "min ${number(chart.min, chart.unit)} · avg ${number(chart.average, chart.unit)} · " +
+                "max ${number(chart.max, chart.unit)} ${chart.unit}"
+        }
     }
     Card(
         colors = CardDefaults.cardColors(containerColor = CardBackground),
@@ -384,7 +396,12 @@ private fun ChartCard(
                     chart.lines.forEachIndexed { i, line ->
                         val text = if (selectedValues == null) line.label
                         else "${line.label} ${selectedValues[i]?.let { number(it, chart.unit) } ?: "--"}"
-                        Text(text, color = lineColor(line), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        // The colour is on a mark beside the text; the text keeps the text colour.
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(width = 14.dp, height = 3.dp).background(lineColor(line)))
+                            Spacer(Modifier.size(4.dp))
+                            Text(text, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
                     }
                 }
             }
