@@ -132,24 +132,6 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            SettingsCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Demo mode", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
-                        Text(
-                            text = if (isMockMode) "Try the app without a car" else "Using a real OBD adapter",
-                            fontSize = 12.sp,
-                            color = Color.Gray
-                        )
-                    }
-                    SettingsSwitch(checked = isMockMode, onCheckedChange = viewModel::toggleMockMode)
-                }
-            }
-
             SettingsCard(onClick = onOpenAdapterPicker) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
@@ -298,6 +280,24 @@ fun SettingsScreen(
                 if ((row.showAllowButton || row.showLocationSettingsButton) && recordDrives) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(text = row.explanation, fontSize = 12.sp, color = Color.Gray)
+                }
+            }
+
+            SettingsCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Demo mode", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
+                        Text(
+                            text = if (isMockMode) "Try the app without a car" else "Using a real OBD adapter",
+                            fontSize = 12.sp,
+                            color = Color.Gray
+                        )
+                    }
+                    SettingsSwitch(checked = isMockMode, onCheckedChange = viewModel::toggleMockMode)
                 }
             }
 
