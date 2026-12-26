@@ -48,6 +48,6 @@ class LoggingBluetoothDataSource(
         is ConnectionState.Disconnected -> "Disconnected"
         is ConnectionState.Connecting -> "Connecting name=${state.deviceName}"
         is ConnectionState.Connected -> "Connected name=${state.deviceName} address=${state.address} mock=${state.isMock}"
-        is ConnectionState.Error -> "Error ${state.message}"
+        is ConnectionState.Error -> "Error ${state.message}" + if (state.details.isEmpty()) "" else " [${state.details}]"
     }
 }

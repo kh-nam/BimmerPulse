@@ -107,4 +107,20 @@ class LoggingBluetoothDataSourceTest {
             lines()
         )
     }
+
+    @Test
+    fun error_state_logs_both_the_message_and_the_details() = runTest(UnconfinedTestDispatcher()) {
+        val fake = FakeSource()
+        LoggingBluetoothDataSource(fake, logger, "real", backgroundScope)
+
+        fake.state.value = ConnectionState.Error(
+            "Could not connect. Close other apps such as Torque and tap Retry.",
+            details = "attempts=3 IOException(refused) 412ms bond=BONDED"
+        )
+
+        val errorLine = lines().single { it.startsWith("STATE [real] Error") }
+        assertTrue(errorLine, errorLine.contains("Close other apps such as Torque and tap Retry."))
+        assertTrue(errorLine, errorLine.contains("bond=BONDED"))
+        assertTrue(errorLine, errorLine.contains("attempts=3"))
+    }
 }

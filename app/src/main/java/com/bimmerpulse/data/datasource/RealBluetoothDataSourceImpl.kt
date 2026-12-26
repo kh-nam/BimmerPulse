@@ -60,6 +60,15 @@ class RealBluetoothDataSourceImpl(
             _connectionState.value = ConnectionState.Error("Bluetooth not supported on this device")
             return false
         }
+        if (!transport.isEnabled) {
+            // Nothing to try: every attempt would fail the same way. A new generation still ends an older attempt.
+            synchronized(lock) {
+                generation.incrementAndGet()
+                _connectionState.value = ConnectionState.Error(BLUETOOTH_OFF, "bluetoothOn=false")
+            }
+            closeLink()
+            return false
+        }
         val gen = synchronized(lock) {
             generation.incrementAndGet().also { _connectionState.value = ConnectionState.Connecting(device.name) }
         }
@@ -69,8 +78,7 @@ class RealBluetoothDataSourceImpl(
             // A cheap clone adapter often misses the first page (field log: PAGE_TIMEOUT after ~6.4 s, then it
             // connected in 2.8 s), so a failed attempt is retried on a fresh socket before giving up.
             val failures = mutableListOf<String>()
-            var lastMessage: String? = null
-            var adapterMayBeBusy = true
+            var lastError: Exception? = null
             for (attempt in 1..maxConnectAttempts) {
                 closeLink() // Also a reconnect after a read error must not leak the previous socket.
                 if (attempt > 1) {
@@ -104,28 +112,37 @@ class RealBluetoothDataSourceImpl(
                     throw e
                 } catch (e: Exception) {
                     if (!isCurrent(gen)) return@withContext false // aborted by disconnect(), not a failure
-                    lastMessage = e.localizedMessage
+                    lastError = e
                     failures += "${e.javaClass.simpleName} after ${clockMs() - startedAt} ms"
                     // Retrying cannot fix a missing permission or a malformed address.
-                    if (e is SecurityException || e is IllegalArgumentException) {
-                        adapterMayBeBusy = false
-                        break
-                    }
+                    if (e is SecurityException || e is IllegalArgumentException) break
                 }
             }
-            val details = listOf("${failures.size} attempt(s): ${failures.joinToString(", ")}", transport.describe(device.address))
-                .filter { it.isNotEmpty() }.joinToString("; ")
-            // Field log: a dual-mode adapter held over BLE by another app (Torque) never answered the classic page
-            // (PAGE_TIMEOUT on every attempt), so point the user at that likely cause.
-            val hint = if (adapterMayBeBusy) "\n$ADAPTER_BUSY_HINT" else ""
-            failIfCurrent(gen, "Connection failed: $lastMessage [$details]$hint")
+            val message = when (lastError) {
+                is SecurityException -> PERMISSION_MISSING
+                is IllegalArgumentException -> BAD_ADDRESS
+                // Field log: a dual-mode adapter held over BLE by another app (Torque) never answered the classic
+                // page (PAGE_TIMEOUT on every attempt), so point the user at that likely cause.
+                else -> ADAPTER_BUSY
+            }
+            val details = listOf(
+                "${failures.size} attempt(s): ${failures.joinToString(", ")}",
+                "last error: ${lastError?.localizedMessage}",
+                transport.describe(device.address)
+            ).filter { it.isNotEmpty() }.joinToString("; ")
+            failIfCurrent(gen, message, details)
             false
         }
     }
 
     private companion object {
-        const val ADAPTER_BUSY_HINT =
-            "The OBD adapter may be in use by another app (e.g. Torque). Close it, then reconnect."
+        // Shown as is on the dashboard, so short and without technical details (those go to Error.details).
+        const val BLUETOOTH_OFF = "Bluetooth is off. Turn it on, then tap Retry."
+        const val PERMISSION_MISSING =
+            "BimmerPulse needs the Bluetooth permission. Allow it in the app settings, then tap Retry."
+        const val BAD_ADDRESS = "This OBD adapter can't be used. Choose the OBD adapter again."
+        const val ADAPTER_BUSY =
+            "Couldn't connect to the OBD adapter. Close other apps that use it (e.g. Torque), then tap Retry."
     }
 
     private fun isCurrent(gen: Int): Boolean = synchronized(lock) { gen == generation.get() }
@@ -166,7 +183,7 @@ class RealBluetoothDataSourceImpl(
                 while (isActive) {
                     val bytesRead = input.read(buffer)
                     if (bytesRead < 0) {
-                        failIfCurrent(gen, "OBD adapter closed the connection")
+                        failIfCurrent(gen, "The OBD adapter closed the connection. Tap Retry to reconnect.")
                         break
                     }
                     // A response is complete only at the '>' prompt and may span several chunks.
@@ -175,15 +192,19 @@ class RealBluetoothDataSourceImpl(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                failIfCurrent(gen, "Data read error: ${e.localizedMessage}")
+                failIfCurrent(
+                    gen,
+                    "Lost the connection to the OBD adapter. Tap Retry to reconnect.",
+                    "read failed: ${e.javaClass.simpleName}: ${e.localizedMessage}"
+                )
             }
         }
     }
 
     /** Reports an error only if [gen] is still the active connection attempt. */
-    private fun failIfCurrent(gen: Int, message: String) {
+    private fun failIfCurrent(gen: Int, message: String, details: String = "") {
         val current = synchronized(lock) {
-            (gen == generation.get()).also { if (it) _connectionState.value = ConnectionState.Error(message) }
+            (gen == generation.get()).also { if (it) _connectionState.value = ConnectionState.Error(message, details) }
         }
         if (current) closeLink()
     }

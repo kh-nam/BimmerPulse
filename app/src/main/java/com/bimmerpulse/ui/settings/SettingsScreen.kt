@@ -136,9 +136,9 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Mock simulator mode", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
+                        Text("Demo mode", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
                         Text(
-                            text = if (isMockMode) "Indoor testing without a car" else "Using a real OBD adapter (ELM327/OBDLink)",
+                            text = if (isMockMode) "Try the app without a car" else "Using a real OBD adapter",
                             fontSize = 12.sp,
                             color = Color.Gray
                         )
@@ -168,8 +168,8 @@ fun SettingsScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("My car", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
                         Text(
-                            text = carName?.let { "$it: connects the OBD adapter when the phone connects to it" }
-                                ?: "Not set: pick the car's Bluetooth to connect on entering the car",
+                            text = carName?.let { "$it: the OBD adapter connects automatically when your phone connects to the car" }
+                                ?: "Not set. Choose your car's Bluetooth to connect automatically when you get in.",
                             fontSize = 12.sp,
                             color = Color.Gray
                         )
@@ -224,7 +224,7 @@ fun SettingsScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Record drives", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
                         Text(
-                            text = "Stores the values of every drive, also while the screen is off during a trip",
+                            text = "Saves the readings of every drive, even when the screen is off",
                             fontSize = 12.sp,
                             color = Color.Gray
                         )

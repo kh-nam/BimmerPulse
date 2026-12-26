@@ -10,7 +10,7 @@ import com.bimmerpulse.data.drive.LocationAccess
 fun routeHint(hasLocations: Boolean, access: LocationAccess, locationServiceOn: Boolean): String? = when {
     hasLocations -> null
     access != LocationAccess.ALWAYS ->
-        "No route: drives get a map with Settings > Route recording > Allow all the time"
-    !locationServiceOn -> "No route: the phone's location is off. Turn it on to get a map of the next drive"
+        "No route map. In Settings, open Route recording and choose \"Allow all the time\"."
+    !locationServiceOn -> "No route map: the phone's location is off. Turn it on to get a map of your next drive."
     else -> null
 }

@@ -74,9 +74,9 @@ fun CarPickerScreen(
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
             Text(
-                text = "Pick your car's Bluetooth (the head unit the phone connects to for calls and music). " +
-                    "When the phone connects to it, BimmerPulse connects the OBD adapter by itself. " +
-                    "Do this in the car, with the head unit on.",
+                text = "Choose your car's Bluetooth (the one you use for calls and music). " +
+                    "BimmerPulse then connects to the OBD adapter automatically whenever your phone connects to the car. " +
+                    "Do this in the car, with the audio system on.",
                 color = Color.Gray,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(vertical = 8.dp)

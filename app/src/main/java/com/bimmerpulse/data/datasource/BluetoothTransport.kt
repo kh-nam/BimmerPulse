@@ -24,6 +24,10 @@ interface ObdLink : Closeable {
 /** Platform access needed by [RealBluetoothDataSourceImpl]; separated so its logic is unit-testable. */
 interface BluetoothTransport {
     val isSupported: Boolean
+
+    /** Whether the phone's Bluetooth is turned on. */
+    val isEnabled: Boolean get() = true
+
     fun pairedDevices(): List<BluetoothDeviceModel>
 
     /** Creates an unconnected link to [address]. */
@@ -39,6 +43,13 @@ class AndroidBluetoothTransport(context: Context) : BluetoothTransport {
         context.applicationContext.getSystemService(BluetoothManager::class.java)?.adapter
 
     override val isSupported: Boolean get() = adapter != null
+
+    override val isEnabled: Boolean
+        get() = try {
+            adapter?.isEnabled == true
+        } catch (_: SecurityException) {
+            true // Unknown: let the connect attempt report the real problem.
+        }
 
     @SuppressLint("MissingPermission")
     override fun pairedDevices(): List<BluetoothDeviceModel> = try {

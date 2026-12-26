@@ -12,20 +12,20 @@ data class LocationAccessRow(
 )
 
 private const val WHY =
-    "Without \"Allow all the time\", a drive that starts while the phone is in your pocket has no map. " +
+    "Without \"Allow all the time\", drives that start while the phone is in your pocket get no map. " +
         "Tap the button and choose \"Allow all the time\" on the page that opens " +
-        "(if none opens: App info > Permissions > Location)."
+        "(if nothing opens, go to App info > Permissions > Location)."
 
 /**
  * [locationServiceOn]: the phone's location setting (not the permission). The permission comes first: without it,
  * turning the location on would not help.
  */
 fun locationAccessRow(access: LocationAccess, locationServiceOn: Boolean = true): LocationAccessRow = when {
-    access == LocationAccess.OFF -> LocationAccessRow("Location is off: drives are recorded without a map", WHY, true)
-    access == LocationAccess.WHILE_IN_USE -> LocationAccessRow("Works only while the app is open", WHY, true)
+    access == LocationAccess.OFF -> LocationAccessRow("Location access is off: drives have no map", WHY, true)
+    access == LocationAccess.WHILE_IN_USE -> LocationAccessRow("Map only while the app is open", WHY, true)
     !locationServiceOn -> LocationAccessRow(
-        "The phone's location is off: drives are recorded without a map",
-        "Turn on the phone's location to get the route of a drive.",
+        "The phone's location is off: drives have no map",
+        "Turn on the phone's location to get a map of each drive.",
         showAllowButton = false,
         showLocationSettingsButton = true
     )

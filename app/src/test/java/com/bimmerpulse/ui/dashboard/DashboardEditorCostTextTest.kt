@@ -31,7 +31,7 @@ class DashboardEditorCostTextTest {
         // The boost gauge already polls the manifold pressure.
         val text = addCostText(GaugeId.MANIFOLD, DashboardLayout.DEFAULT)
 
-        assertTrue(text, text.contains("No extra polling"))
+        assertTrue(text, text.contains("No extra"))
         assertFalse(text, text.contains("BMW"))
     }
 
@@ -39,7 +39,7 @@ class DashboardEditorCostTextTest {
     fun a_standard_gauge_with_one_new_pid_says_so() {
         val text = addCostText(GaugeId.THROTTLE, layout(GaugeId.RPM))
 
-        assertTrue(text, text.contains("+1 PID"))
+        assertTrue(text, text.contains("+1 reading"))
         assertFalse(text, text.contains("BMW"))
     }
 
@@ -48,7 +48,7 @@ class DashboardEditorCostTextTest {
         // Boost needs the manifold and the barometric pressure; neither is polled by an empty layout.
         val text = addCostText(GaugeId.BOOST, DashboardLayout(emptyList()))
 
-        assertTrue(text, text.contains("+2 PID"))
+        assertTrue(text, text.contains("+2 readings"))
     }
 
     @Test
@@ -56,6 +56,6 @@ class DashboardEditorCostTextTest {
         val plain = layout(GaugeId.RPM)
         val withBmw = plain.add(GaugeId.OIL_TEMP).add(GaugeId.TIRE_FL)
 
-        assertTrue(addCostText(GaugeId.THROTTLE, withBmw).contains("+1 PID"))
+        assertTrue(addCostText(GaugeId.THROTTLE, withBmw).contains("+1 reading"))
     }
 }

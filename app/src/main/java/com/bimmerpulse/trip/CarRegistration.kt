@@ -50,7 +50,7 @@ class CarRegistration(context: Context, private val nameOf: (address: String) ->
         onConfirmationNeeded: (IntentSender) -> Unit,
         onResult: (error: String?) -> Unit
     ) {
-        val manager = cdm ?: return onResult("Companion devices are not supported on this phone")
+        val manager = cdm ?: return onResult("This phone doesn't support automatic connection to a car.")
         unregister()
         val request = AssociationRequest.Builder()
             .addDeviceFilter(BluetoothDeviceFilter.Builder().setAddress(device.address).build())
@@ -64,7 +64,7 @@ class CarRegistration(context: Context, private val nameOf: (address: String) ->
                 try {
                     manager.startObservingDevicePresence(address)
                 } catch (e: RuntimeException) {
-                    onResult("Could not watch the car: ${e.message}")
+                    onResult("Couldn't set up the car connection: ${e.message}")
                     refresh()
                     return
                 }
@@ -72,7 +72,7 @@ class CarRegistration(context: Context, private val nameOf: (address: String) ->
                 onResult(null)
             }
 
-            override fun onFailure(error: CharSequence?) = onResult(error?.toString() ?: "Registration failed")
+            override fun onFailure(error: CharSequence?) = onResult(error?.toString() ?: "Couldn't register the car. Try again.")
         })
     }
 

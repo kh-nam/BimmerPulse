@@ -169,7 +169,7 @@ private fun GaugeList(
         item(key = "shown-header") {
             SectionHeader(
                 title = "Shown (${layout.items.size})",
-                detail = "Drag the handle to reorder. About %.1f s between RPM readings (~%d ms per PID)."
+                detail = "Drag the handle to reorder. Values refresh about every %.1f s (~%d ms per extra reading)."
                     .format(Locale.US, layout.estimatedCycleMs() / 1000.0, DashboardLayout.ESTIMATED_QUERY_MS)
             )
         }
@@ -205,7 +205,7 @@ private fun GaugeList(
         }
         item(key = "footer") {
             Text(
-                text = "Coolant and battery voltage are always read (rarely) so their warnings work without a gauge.",
+                text = "Coolant temperature and battery voltage are checked in the background, so their warnings work even without a gauge.",
                 color = DashboardColors.label,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(top = 8.dp)
@@ -216,12 +216,12 @@ private fun GaugeList(
 
 /** What adding [id] to [layout] costs, as shown in the Add gauge list. */
 internal fun addCostText(id: GaugeId, layout: DashboardLayout): String {
-    if (id.bmwValue != null) return "Read from the BMW ECU about every ${BMW_GAUGE_REFRESH_TEXT}"
+    if (id.bmwValue != null) return "Read from the car's BMW systems about every ${BMW_GAUGE_REFRESH_TEXT}"
     val extraPids = (layout.add(id).pollCommands() - layout.pollCommands().toSet()).size
     return if (extraPids == 0) {
-        "No extra polling"
+        "No extra readings needed"
     } else {
-        "+$extraPids PID (~${extraPids * DashboardLayout.ESTIMATED_QUERY_MS} ms per cycle at most)"
+        "+$extraPids ${if (extraPids == 1) "reading" else "readings"} (about ${extraPids * DashboardLayout.ESTIMATED_QUERY_MS} ms slower per refresh at most)"
     }
 }
 
@@ -329,7 +329,7 @@ private fun HiddenGaugeRow(id: GaugeId, cost: String, onAdd: () -> Unit) {
 private fun GaugeDescription(spec: GaugeSpec) {
     Text(spec.note ?: spec.unit, color = DashboardColors.label, fontSize = 11.sp, maxLines = 2)
     if (!spec.checkedOnCar) {
-        Text("Unchecked on car", color = DashboardColors.warning, fontSize = 11.sp, maxLines = 1)
+        Text("Not verified on a car", color = DashboardColors.warning, fontSize = 11.sp, maxLines = 1)
     }
 }
 

@@ -86,10 +86,12 @@ class RealBluetoothDataSourceImplTest {
 
     private class FakeTransport(
         var supported: Boolean = true,
+        var enabled: Boolean = true,
         private val linkFactory: () -> FakeLink = { FakeLink() }
     ) : BluetoothTransport {
         val links = mutableListOf<FakeLink>()
         override val isSupported: Boolean get() = supported
+        override val isEnabled: Boolean get() = enabled
         override fun pairedDevices() = listOf(DEVICE)
         override fun describe(address: String) = "bond=BONDED"
         override fun createLink(address: String): ObdLink = linkFactory().also { synchronized(links) { links.add(it) } }
@@ -98,6 +100,15 @@ class RealBluetoothDataSourceImplTest {
 
     private companion object {
         val DEVICE = BluetoothDeviceModel("Wrx-mini2.1", "00:11:22:33:44:55")
+        val TIMING = Regex("\\d+\\s?ms\\b")
+
+        /** The user-facing message must stay free of diagnostics. */
+        fun assertNoTechnicalDetails(message: String) {
+            listOf("IOException", "SecurityException", "IllegalArgumentException", "Exception", "bond=").forEach {
+                assertFalse(message, message.contains(it))
+            }
+            assertFalse(message, TIMING.containsMatchIn(message))
+        }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -168,7 +179,7 @@ class RealBluetoothDataSourceImplTest {
         transport.lastLink().input.close() // remote end-of-stream
 
         val state = withTimeout(2_000) { src.connectionState.first { it is ConnectionState.Error } }
-        assertEquals(ConnectionState.Error("OBD adapter closed the connection"), state)
+        assertTrue(state is ConnectionState.Error && state.message.contains("closed the connection"))
     }
 
     @Test
@@ -197,11 +208,11 @@ class RealBluetoothDataSourceImplTest {
         assertFalse(src.connect(DEVICE))
 
         val state = src.state()
-        assertTrue(state is ConnectionState.Error && state.message.startsWith("Connection failed"))
+        assertTrue(state is ConnectionState.Error && state.message.contains("connect"))
     }
 
     @Test
-    fun connect_failure_is_retried_and_the_error_lists_every_attempt() = runBlocking {
+    fun connect_failure_is_retried_and_the_error_is_short_and_points_at_the_other_app() = runBlocking {
         val transport = FakeTransport { FakeLink(failConnect = true) }
         val src = source(transport)
 
@@ -210,9 +221,10 @@ class RealBluetoothDataSourceImplTest {
         assertEquals(3, transport.links.size)
         assertTrue(transport.links.all { it.closed })
         val message = (src.state() as ConnectionState.Error).message
-        assertTrue(message, message.startsWith("Connection failed: refused [3 attempt(s): IOException after "))
-        assertTrue(message, message.contains("; bond=BONDED]"))
-        assertTrue(message, message.endsWith("may be in use by another app (e.g. Torque). Close it, then reconnect."))
+        assertTrue(message, message.contains("Torque"))
+        assertTrue(message, message.contains("Retry"))
+        assertNoTechnicalDetails(message)
+        assertTrue(message, message.length < 120)
     }
 
     @Test
@@ -246,8 +258,109 @@ class RealBluetoothDataSourceImplTest {
 
         assertEquals(1, transport.created)
         val message = (src.state() as ConnectionState.Error).message
-        assertTrue(message, message.contains("1 attempt(s): SecurityException"))
-        assertFalse(message, message.contains("another app"))
+        assertTrue(message, message.contains("permission", ignoreCase = true))
+        assertTrue(message, message.contains("Bluetooth"))
+        assertFalse(message, message.contains("Torque"))
+        assertFalse(message, message.contains("other app", ignoreCase = true))
+        assertNoTechnicalDetails(message)
+    }
+
+    @Test
+    fun a_permission_error_while_connecting_the_link_is_not_retried() = runBlocking {
+        var created = 0
+        val transport = object : BluetoothTransport {
+            override val isSupported = true
+            override fun pairedDevices() = listOf(DEVICE)
+            override fun createLink(address: String): ObdLink {
+                created++
+                return object : ObdLink {
+                    override val inputStream: InputStream = QueueInputStream()
+                    override val outputStream = ByteArrayOutputStream()
+                    override fun connect() = throw SecurityException("BLUETOOTH_CONNECT required")
+                    override fun close() {}
+                }
+            }
+        }
+        val src = RealBluetoothDataSourceImpl(transport, scope, retryDelayMs = 0)
+
+        assertFalse(src.connect(DEVICE))
+
+        assertEquals(1, created)
+        val error = src.state() as ConnectionState.Error
+        assertTrue(error.message, error.message.contains("permission", ignoreCase = true))
+        assertFalse(error.message, error.message.contains("Torque"))
+        assertNoTechnicalDetails(error.message)
+        assertTrue(error.details, error.details.contains("SecurityException"))
+        assertTrue(error.details, error.details.contains("BLUETOOTH_CONNECT required"))
+    }
+
+    @Test
+    fun a_malformed_adapter_address_is_not_retried_and_asks_to_choose_the_adapter_again() = runBlocking {
+        val transport = object : BluetoothTransport {
+            var created = 0
+            override val isSupported = true
+            override fun pairedDevices() = listOf(DEVICE)
+            override fun describe(address: String) = "bond=NONE"
+            override fun createLink(address: String): ObdLink {
+                created++
+                throw IllegalArgumentException("$address is not a valid Bluetooth address")
+            }
+        }
+        val src = RealBluetoothDataSourceImpl(transport, scope, retryDelayMs = 0)
+
+        assertFalse(src.connect(DEVICE))
+
+        assertEquals(1, transport.created)
+        val error = src.state() as ConnectionState.Error
+        val message = error.message
+        assertTrue(
+            message,
+            message.contains("choose", ignoreCase = true) || message.contains("select", ignoreCase = true)
+        )
+        assertTrue(message, message.contains("adapter", ignoreCase = true))
+        assertFalse(message, message.contains("permission", ignoreCase = true))
+        assertFalse(message, message.contains("Torque"))
+        assertNoTechnicalDetails(message)
+        assertTrue(error.details, error.details.contains("IllegalArgumentException"))
+        assertTrue(error.details, error.details.contains("not a valid Bluetooth address"))
+        assertTrue(error.details, error.details.contains("bond=NONE"))
+    }
+
+    @Test
+    fun bluetooth_off_fails_at_once_without_creating_a_link_and_asks_to_turn_it_on() = runBlocking {
+        val transport = FakeTransport(enabled = false)
+        val src = source(transport)
+
+        assertFalse(src.connect(DEVICE))
+
+        assertTrue(transport.links.isEmpty())
+        val message = (src.state() as ConnectionState.Error).message
+        assertTrue(message, message.contains("Bluetooth"))
+        assertTrue(
+            message,
+            message.contains("off", ignoreCase = true) || message.contains("turn it on", ignoreCase = true)
+        )
+        assertTrue(message, message.contains("Retry"))
+        assertFalse(message, message.contains("Torque"))
+        assertFalse(message, message.contains("other app", ignoreCase = true))
+        assertNoTechnicalDetails(message)
+    }
+
+    @Test
+    fun connect_failure_details_carry_the_diagnostics_kept_out_of_the_message() = runBlocking {
+        val transport = FakeTransport { FakeLink(failConnect = true) }
+        val src = source(transport)
+
+        assertFalse(src.connect(DEVICE))
+
+        val error = src.state() as ConnectionState.Error
+        val details = error.details
+        assertNoTechnicalDetails(error.message)
+        assertTrue(details, details.contains("3")) // number of attempts
+        assertTrue(details, Regex("IOException").findAll(details).count() >= 3) // each attempt's type
+        assertTrue(details, TIMING.findAll(details).count() >= 3) // each attempt's elapsed time
+        assertTrue(details, details.contains("refused")) // last exception message
+        assertTrue(details, details.contains("bond=BONDED")) // transport.describe(address)
     }
 
     @Test

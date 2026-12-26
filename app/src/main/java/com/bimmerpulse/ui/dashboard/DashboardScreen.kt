@@ -213,7 +213,7 @@ fun DashboardContent(
             }
             item(key = "footer", span = { GridItemSpan(maxLineSpan) }) {
                 Text(
-                    text = "Standard OBD-II values from the engine ECU.",
+                    text = "Live readings from your car's engine.",
                     color = DashboardColors.label,
                     fontSize = 11.sp
                 )
@@ -358,7 +358,7 @@ private fun ConnectionBanner(
                 Text(
                     text = when {
                         connection is ConnectionState.Connecting -> "Connecting to ${connection.deviceName}..."
-                        retryTarget == null -> "No OBD adapter set up."
+                        retryTarget == null -> "No OBD adapter chosen yet."
                         connection is ConnectionState.Error -> connection.message
                         else -> "Not connected to ${retryTarget.name}."
                     },
@@ -395,12 +395,12 @@ private fun ConnectionBanner(
 /** What to tell the user about [status]; null when the data is live (or polling is merely paused). */
 private fun bannerMessage(status: DashboardStatus): String? = when (status) {
     DashboardStatus.Live, DashboardStatus.Idle -> null
-    DashboardStatus.Starting -> "Initializing the OBD adapter and waiting for the car (up to ~15 s)..."
-    DashboardStatus.Reconnecting -> "Bluetooth connection lost. Reconnecting (up to 3 tries); values below are old."
+    DashboardStatus.Starting -> "Getting ready… this can take up to 15 seconds."
+    DashboardStatus.Reconnecting -> "Connection lost. Reconnecting… The values below are out of date."
     is DashboardStatus.Stopped -> when (status.reason) {
-        StopReason.NO_RESPONSE -> "The car stopped answering (ignition off?), so polling stopped."
-        StopReason.CONNECTION_LOST -> "The Bluetooth connection was lost and could not be restored."
-        StopReason.SESSION_BUSY -> "A diagnostics task (recon, DID scan, command) is using the OBD adapter. Wait for it, then retry."
+        StopReason.NO_RESPONSE -> "The car stopped responding. Is the ignition off?"
+        StopReason.CONNECTION_LOST -> "Lost the connection to the OBD adapter and couldn't restore it."
+        StopReason.SESSION_BUSY -> "A diagnostics task is using the OBD adapter. Wait for it to finish, then tap Retry."
     }
 }
 
@@ -456,7 +456,7 @@ internal fun alertText(alert: DashboardAlert, metrics: SensorMetrics): String = 
         if (alert.level == AlertLevel.CRITICAL) "Coolant very hot: ${metrics.coolantTempC.format(0)} °C - stop safely"
         else "Coolant hot: ${metrics.coolantTempC.format(0)} °C"
     AlertKind.ENGINE_COLD -> "Engine warming up (coolant ${metrics.coolantTempC.format(0)} °C) - go easy"
-    AlertKind.HIGH_RPM_COLD_ENGINE -> "High RPM on a cold engine: ${metrics.rpm.format(0)} rpm"
+    AlertKind.HIGH_RPM_COLD_ENGINE -> "Engine is cold and revving high: ${metrics.rpm.format(0)} rpm"
     AlertKind.BATTERY_LOW -> "Battery voltage low: ${metrics.batteryVoltage.format(1)} V"
     AlertKind.BATTERY_HIGH -> "Battery voltage high: ${metrics.batteryVoltage.format(1)} V"
 }

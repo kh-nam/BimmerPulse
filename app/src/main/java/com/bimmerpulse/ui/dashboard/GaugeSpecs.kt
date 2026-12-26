@@ -96,7 +96,7 @@ internal val GaugeId.spec: GaugeSpec
         ) { metrics -> metrics.runTimeSeconds?.let { it / 60.0 } }
         GaugeId.OIL_TEMP -> GaugeSpec(
             "Oil temp", "°C", 0, 40.0, 150.0, checkedOnCar = false,
-            note = "BMW value (ECU 18, DA25); may be the transmission oil, not checked on a car"
+            note = "BMW-specific value; may be the transmission oil temperature"
         ) { it.bmwValues[BmwValue.OIL_TEMP] }
         GaugeId.TIRE_FL -> tireSpec("Tire FL", "Front left tire pressure", BmwValue.TIRE_FRONT_LEFT)
         GaugeId.TIRE_FR -> tireSpec("Tire FR", "Front right tire pressure", BmwValue.TIRE_FRONT_RIGHT)
@@ -111,31 +111,31 @@ internal val GaugeId.spec: GaugeSpec
         GaugeId.TIRE_TEMP_RR -> tireTempSpec("Tire RR temp", "Rear right", BmwValue.TIRE_TEMP_REAR_RIGHT)
         GaugeId.FUEL_RATE -> GaugeSpec(
             "Fuel rate", "g/s", 2, 0.0, 25.0, checkedOnCar = false, // B58 full load is about 20 g/s
-            note = "Engine fuel consumption in grams per second (19D, not checked on a car)"
+            note = "Engine fuel consumption in grams per second"
         ) { it.fuelRateGramsPerSecond }
         GaugeId.ENGINE_FRICTION -> GaugeSpec(
             "Engine friction", "%", 0, 0.0, 20.0, checkedOnCar = false,
-            note = "Torque lost to friction, % of the reference torque (18E, not checked on a car)"
+            note = "Engine power lost to friction, as % of the reference torque"
         ) { it.engineFrictionTorquePercent }
         GaugeId.COOLANT_1 -> GaugeSpec(
             "Coolant 1", "°C", 0, 40.0, 130.0, checkedOnCar = false,
-            note = "Coolant temperature sensor 1 (0167, not checked on a car)"
+            note = "Coolant temperature, sensor 1"
         ) { it.coolantTemp1C }
         GaugeId.COOLANT_2 -> GaugeSpec(
             "Coolant 2", "°C", 0, 40.0, 130.0, checkedOnCar = false,
-            note = "Coolant temperature sensor 2 (0167, not checked on a car)"
+            note = "Coolant temperature, sensor 2"
         ) { it.coolantTemp2C }
         GaugeId.INTAKE_1 -> GaugeSpec(
             "Intake air 1", "°C", 0, -20.0, 100.0, checkedOnCar = false,
-            note = "Intake air temperature sensor 1, bank 1 (0168, not checked on a car)"
+            note = "Intake air temperature, sensor 1"
         ) { it.intakeTemp1C }
         GaugeId.INTAKE_2 -> GaugeSpec(
             "Intake air 2", "°C", 0, -20.0, 100.0, checkedOnCar = false,
-            note = "Intake air temperature sensor 2, bank 1 (0168, not checked on a car)"
+            note = "Intake air temperature, sensor 2"
         ) { it.intakeTemp2C }
         GaugeId.CATALYST_DOWNSTREAM -> GaugeSpec(
             "Catalyst (downstream)", "°C", 0, 0.0, 1_000.0, checkedOnCar = false,
-            note = "Catalyst temperature behind the catalyst, bank 1 sensor 2 (13E, not checked on a car)"
+            note = "Exhaust temperature behind the catalytic converter"
         ) { it.catalystDownstreamTempC }
     }
 
