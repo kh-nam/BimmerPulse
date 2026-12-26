@@ -9,6 +9,16 @@ import android.location.LocationManager
 import android.os.Looper
 import androidx.core.content.ContextCompat
 
+/** What the app may do with the phone's position now (read from the granted permissions). */
+fun currentLocationAccess(context: Context): LocationAccess {
+    fun granted(permission: String) =
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+    return locationAccessOf(
+        granted(Manifest.permission.ACCESS_FINE_LOCATION),
+        granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION) // minSdk is above Android 10: it always exists
+    )
+}
+
 /**
  * The phone's GPS positions, for [DriveRecorder.onLocation]. Does nothing without the location permission or
  * a GPS provider; never throws.

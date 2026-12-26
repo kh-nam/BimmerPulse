@@ -489,6 +489,12 @@
 - 테스트는 별도 에이전트가 먼저 작성(42건 실패, 모두 의도한 이유), 구현 뒤 전체 1540건 통과, `compilePlayDebugKotlin` 성공.
 - **확인할 것**: 일반 PID 응답 중앙값·점프 유무, 타이어 게이지(앞뒤 위치, °C), 오일 온도(공식 원값 − 48, 아직 미확인), `019D` 연료 소비율 보정(3.9 km, 계기판 8.9 km/L·약 0.4 L ↔ `019D` 적분 357 g: 밀도로 환산하면 휘발유보다 큼, 더 긴 주행 필요).
 
+### 3-29. 지도가 안 나온 원인과 "항상 허용" 권한 (2026-12-26, 코드 완료 / **실차 확인 전**)
+- **원인** (12-26 08:55 주행, DB의 위치 0건): 차 연결 이벤트로 트립 서비스가 **백그라운드에서 시작**돼서 시스템이 `Foreground service started from background can not have location/camera/microphone access`라고 경고했다. "앱 사용 중에만" 위치 권한은 화면에 보이거나 포그라운드에서 시작한 서비스에서만 쓸 수 있어서 GPS 값이 앱에 오지 않았고, 오류도 나지 않았다(`dashboard=hidden`, 화면은 7분 뒤 꺼짐). 3-27에서 적어 둔 위험이 그대로 일어났다.
+- **수정**: `ACCESS_BACKGROUND_LOCATION`을 매니페스트에 선언(앱 시작 때는 요청하지 않음). 설정 화면에 "Route recording" 줄 — 상태 `OFF`/`WHILE_IN_USE`/`ALWAYS`(`locationAccessOf`, `currentLocationAccess`)와 `ALWAYS`가 아닐 때 "Allow all the time" 버튼(정확한 위치가 없으면 그 권한 대화상자, 있으면 `ACCESS_BACKGROUND_LOCATION` 요청을 호출해 시스템의 위치 권한 화면을 바로 열고, 거기서 "Allow all the time"을 고른다. 처음에는 앱 정보 화면으로 보냈다가 찾기 어렵다는 지적으로 바꾸었다. 두 번 거부하거나 그 화면에서 그냥 나오면 시스템이 `USER_FIXED`로 표시하고 요청을 화면 없이 바로 거부한다(12-26 폰에서 버튼이 반응 없던 원인). 그때는 `shouldShowRequestPermissionRationale`이 false라 앱 정보 화면으로 보낸다) 설정 화면에서 "Record drives"의 하위 항목처럼 들여 쓰고, 기록이 꺼지면 흐려지며 버튼이 눌리지 않는다.. 돌아오면 `ON_RESUME`에서 다시 읽는다. 권한이 없어도 기록은 위치 없이 그대로 저장된다.
+- 테스트 14건을 별도 에이전트가 먼저 작성(전부 스텁의 `NotImplementedError`로 실패 확인), 구현 뒤 전체 1554건 통과, `compilePlayDebugKotlin` 성공.
+- **확인할 것**: 설치 뒤 설정에서 "항상 허용"을 한 번 하고, 화면을 끈 채 주행해서 그 드라이브에 위치가 저장되고 지도가 나오는지. 안 나오면 `adb logcat`에서 `can not have location`이 아직 뜨는지 본다. **Play 스토어 배포 시** 백그라운드 위치는 Play Console 선언과 심사가 필요하다.
+
 ---
 
 ## 4. 현재 소스코드 구조

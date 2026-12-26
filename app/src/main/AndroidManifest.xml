@@ -16,6 +16,9 @@
     <!-- Location Permissions for Bluetooth Discovery on Android 11 and lower -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- The route of a drive that starts in the background (the car connects while the phone is in a pocket). Never
+         asked at start: the settings screen sends the user to the system settings to allow it. -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
 
     <!-- Car trip: wake up when the car's head unit connects, keep the adapter link in a foreground service. -->
     <uses-permission android:name="android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE" />

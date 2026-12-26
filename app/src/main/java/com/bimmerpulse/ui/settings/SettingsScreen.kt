@@ -1,5 +1,16 @@
 package com.bimmerpulse.ui.settings
 
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import android.widget.Toast
+import androidx.core.app.ActivityCompat
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -32,11 +44,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -44,6 +60,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.bimmerpulse.data.drive.LocationAccess
+import com.bimmerpulse.data.drive.currentLocationAccess
 import com.bimmerpulse.domain.model.ConnectionState
 import com.bimmerpulse.ui.connection.ConnectionViewModel
 
@@ -74,6 +95,35 @@ fun SettingsScreen(
     val context = LocalContext.current
     val version = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
+    }
+
+    // Read again whenever the screen comes back: the user changes it in the system settings.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var locationAccess by remember { mutableStateOf(currentLocationAccess(context)) }
+    // Asking for the background permission opens the system's location page of this app with "Allow all the time"
+    // on it (Android 11+): the user is not sent to look for it in the app info.
+    var requestedPermission by remember { mutableStateOf<String?>(null) }
+    val locationRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        locationAccess = currentLocationAccess(context)
+        val permission = requestedPermission
+        val activity = context.findActivity()
+        // Denied twice (or backed out of the page twice), the system refuses at once without showing anything:
+        // then the app info is the only way left (apps cannot open its permission page themselves), with the path.
+        if (!granted && permission != null && activity != null &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(activity, permission)
+        ) {
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+            )
+            Toast.makeText(context, "Permissions > Location > Allow all the time", Toast.LENGTH_LONG).show()
+        }
+    }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) locationAccess = currentLocationAccess(context)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
     }
 
     Scaffold(
@@ -202,6 +252,49 @@ fun SettingsScreen(
                 }
             }
 
+            // Part of "Record drives": indented below it, and off with it (the route is a part of a recorded drive).
+            SettingsCard(modifier = Modifier.padding(start = 24.dp).alpha(if (recordDrives) 1f else 0.5f)) {
+                val row = locationAccessRow(locationAccess)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Route recording", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
+                        Text(
+                            text = if (recordDrives) row.statusText else "Turn on Record drives to use this",
+                            fontSize = 12.sp,
+                            color = Color.Gray
+                        )
+                    }
+                    if (row.showAllowButton) {
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Button(
+                            onClick = {
+                                // The precise permission first (a dialog); then "all the time" (the system's location page).
+                                val permission =
+                                    if (locationAccess == LocationAccess.OFF) Manifest.permission.ACCESS_FINE_LOCATION
+                                    else Manifest.permission.ACCESS_BACKGROUND_LOCATION
+                                requestedPermission = permission
+                                locationRequest.launch(permission)
+                            },
+                            enabled = recordDrives,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = BmwBlue,
+                                // The theme's disabled colors are meant for a light background and vanish here.
+                                disabledContainerColor = BmwBlue.copy(alpha = 0.3f),
+                                disabledContentColor = Color.White.copy(alpha = 0.5f)
+                            )
+                        ) { Text("Allow all the time") }
+                    }
+                }
+                if (row.showAllowButton && recordDrives) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(text = row.explanation, fontSize = 12.sp, color = Color.Gray)
+                }
+            }
+
             SettingsCard(onClick = onOpenDiagnostics) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
@@ -250,6 +343,12 @@ fun SettingsScreen(
     }
 }
 
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 @Composable
 private fun SettingsSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Switch(
@@ -263,12 +362,16 @@ private fun SettingsSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit)
 }
 
 @Composable
-private fun SettingsCard(onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+private fun SettingsCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
     val shape = RoundedCornerShape(12.dp)
     Card(
         colors = CardDefaults.cardColors(containerColor = CardBackground),
         shape = shape,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clip(shape).clickable(onClick = onClick) else Modifier)
     ) {
