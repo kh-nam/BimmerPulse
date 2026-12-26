@@ -192,10 +192,17 @@ fun DriveDetailScreen(viewModel: DriveDetailViewModel, onBack: () -> Unit) {
                     }
                 },
                 title = {
+                    val title = state.drive?.let { startTime(it.startedAtMs) } ?: "Drive"
+                    // One line, shrunk until it fits: wrapping made the second line be cut off by the bar.
+                    var titleSize by remember(title) { mutableStateOf(22.sp) }
                     Text(
-                        state.drive?.let { startTime(it.startedAtMs) } ?: "Drive",
+                        title,
+                        fontSize = titleSize,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = Color.White,
+                        maxLines = 1,
+                        softWrap = false,
+                        onTextLayout = { if (it.didOverflowWidth && titleSize > 12.sp) titleSize *= 0.92f }
                     )
                 },
                 actions = {
