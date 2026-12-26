@@ -19,16 +19,28 @@ fun currentLocationAccess(context: Context): LocationAccess {
     )
 }
 
+/** The phone's own location setting is on (apart from the permission); true if it cannot be read. */
+fun locationServiceOn(context: Context): Boolean = try {
+    context.getSystemService(LocationManager::class.java)?.isLocationEnabled ?: true
+} catch (_: Exception) {
+    true
+}
+
 /**
- * The phone's GPS positions, for [DriveRecorder.onLocation]. Does nothing without the location permission or
- * a GPS provider; never throws.
+ * The phone's GPS positions, for [DriveRecorder.onLocation], with the time each was measured on the
+ * [android.os.SystemClock.elapsedRealtime] clock (null if the system does not say). Does nothing without the location
+ * permission or a GPS provider; never throws.
  */
-class PhoneLocationSource(private val context: Context, private val onLocation: (DriveLocation) -> Unit) {
+class PhoneLocationSource(
+    private val context: Context,
+    private val onLocation: (location: DriveLocation, measuredElapsedMs: Long?) -> Unit
+) {
     private var listener: LocationListener? = null
 
     private val listenerImpl = object : LocationListener {
         override fun onLocationChanged(location: Location) {
-            onLocation(DriveLocation(System.currentTimeMillis(), location.latitude, location.longitude))
+            val measured = location.elapsedRealtimeNanos.takeIf { it > 0 }?.let { it / NANOS_PER_MS }
+            onLocation(DriveLocation(System.currentTimeMillis(), location.latitude, location.longitude), measured)
         }
 
         @Deprecated("Deprecated in Java")
@@ -64,5 +76,6 @@ class PhoneLocationSource(private val context: Context, private val onLocation: 
 
     private companion object {
         const val UPDATE_INTERVAL_MS = 2_000L
+        const val NANOS_PER_MS = 1_000_000L
     }
 }

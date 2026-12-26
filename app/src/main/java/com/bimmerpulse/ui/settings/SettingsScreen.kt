@@ -1,14 +1,11 @@
 package com.bimmerpulse.ui.settings
 
 import android.Manifest
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
-import androidx.core.app.ActivityCompat
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -44,7 +41,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,11 +56,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.bimmerpulse.data.drive.LocationAccess
-import com.bimmerpulse.data.drive.currentLocationAccess
 import com.bimmerpulse.domain.model.ConnectionState
 import com.bimmerpulse.ui.connection.ConnectionViewModel
 
@@ -97,33 +89,22 @@ fun SettingsScreen(
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
     }
 
-    // Read again whenever the screen comes back: the user changes it in the system settings.
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var locationAccess by remember { mutableStateOf(currentLocationAccess(context)) }
+    val locationStatus = rememberLocationStatus()
+    val locationAccess = locationStatus.value.access
     // Asking for the background permission opens the system's location page of this app with "Allow all the time"
     // on it (Android 11+): the user is not sent to look for it in the app info.
-    var requestedPermission by remember { mutableStateOf<String?>(null) }
+    var requestedAtMs by remember { mutableStateOf(0L) }
     val locationRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        locationAccess = currentLocationAccess(context)
-        val permission = requestedPermission
-        val activity = context.findActivity()
+        locationStatus.refresh()
         // Denied twice (or backed out of the page twice), the system refuses at once without showing anything:
         // then the app info is the only way left (apps cannot open its permission page themselves), with the path.
-        if (!granted && permission != null && activity != null &&
-            !ActivityCompat.shouldShowRequestPermissionRationale(activity, permission)
-        ) {
+        // A refusal after the page was shown is the user's choice: nothing more is opened.
+        if (shouldOpenAppInfo(granted, SystemClock.elapsedRealtime() - requestedAtMs)) {
             context.startActivity(
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
             )
             Toast.makeText(context, "Permissions > Location > Allow all the time", Toast.LENGTH_LONG).show()
         }
-    }
-    DisposableEffect(lifecycle) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) locationAccess = currentLocationAccess(context)
-        }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
     }
 
     Scaffold(
@@ -254,7 +235,7 @@ fun SettingsScreen(
 
             // Part of "Record drives": indented below it, and off with it (the route is a part of a recorded drive).
             SettingsCard(modifier = Modifier.padding(start = 24.dp).alpha(if (recordDrives) 1f else 0.5f)) {
-                val row = locationAccessRow(locationAccess)
+                val row = locationAccessRow(locationAccess, locationStatus.value.serviceOn)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -276,7 +257,7 @@ fun SettingsScreen(
                                 val permission =
                                     if (locationAccess == LocationAccess.OFF) Manifest.permission.ACCESS_FINE_LOCATION
                                     else Manifest.permission.ACCESS_BACKGROUND_LOCATION
-                                requestedPermission = permission
+                                requestedAtMs = SystemClock.elapsedRealtime()
                                 locationRequest.launch(permission)
                             },
                             enabled = recordDrives,
@@ -288,8 +269,20 @@ fun SettingsScreen(
                             )
                         ) { Text("Allow all the time") }
                     }
+                    if (row.showLocationSettingsButton) {
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Button(
+                            onClick = { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
+                            enabled = recordDrives,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = BmwBlue,
+                                disabledContainerColor = BmwBlue.copy(alpha = 0.3f),
+                                disabledContentColor = Color.White.copy(alpha = 0.5f)
+                            )
+                        ) { Text("Turn on location") }
+                    }
                 }
-                if (row.showAllowButton && recordDrives) {
+                if ((row.showAllowButton || row.showLocationSettingsButton) && recordDrives) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(text = row.explanation, fontSize = 12.sp, color = Color.Gray)
                 }
@@ -341,12 +334,6 @@ fun SettingsScreen(
             Text("BimmerPulse $version", fontSize = 12.sp, color = Color.Gray)
         }
     }
-}
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
 }
 
 @Composable

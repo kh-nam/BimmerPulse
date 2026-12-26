@@ -163,7 +163,8 @@ class BimmerPulseApplication : Application() {
     }
 
     private val phoneLocation: PhoneLocationSource by lazy {
-        PhoneLocationSource(this) { driveRecorder.onLocation(it) }
+        // The recorder's clock is SystemClock.elapsedRealtime too: the measured time can be used as it is.
+        PhoneLocationSource(this) { location, measured -> driveRecorder.onLocation(location, measured) }
     }
 
     /** Whether the location permission is granted; [refreshLocationPermission] after it may have changed. */

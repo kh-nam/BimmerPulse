@@ -73,6 +73,7 @@ import com.bimmerpulse.data.drive.DriveChart
 import com.bimmerpulse.data.drive.DriveInfo
 import com.bimmerpulse.data.drive.DriveStore
 import com.bimmerpulse.ui.probe.shareFile
+import com.bimmerpulse.ui.settings.rememberLocationStatus
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
@@ -202,6 +203,15 @@ fun DriveDetailScreen(viewModel: DriveDetailViewModel, onBack: () -> Unit) {
                         state.locations, state.selectedLocation,
                         Modifier.weight(0.6f).heightIn(max = 220.dp).padding(horizontal = 16.dp, vertical = 4.dp)
                     )
+                } else {
+                    // Instead of the map: why there is none, if the user can change it now.
+                    val location = rememberLocationStatus().value
+                    routeHint(hasLocations = false, location.access, location.serviceOn)?.let { hint ->
+                        Text(
+                            hint, color = Color.Gray, fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
                 }
                 SelectionBar(state.selectedElapsedMs, charts.durationMs, state.drive?.startedAtMs, state.exporting)
                 if (state.zoomed) ZoomBar(state.visibleStartMs, state.visibleEndMs, viewModel::resetZoom)

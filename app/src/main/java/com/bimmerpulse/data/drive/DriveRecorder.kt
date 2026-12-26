@@ -38,6 +38,9 @@ class DriveRecorder(
         private val firstWallMs: Long,
         private val firstElapsedMs: Long
     ) {
+        /** The stored time of the drive's first value. */
+        val firstMs get() = firstWallMs
+
         /** Later than the first value if an earlier part of the drive was deleted. */
         var startedAtMs = firstWallMs
         var lastMs = firstWallMs
@@ -113,11 +116,15 @@ class DriveRecorder(
     /**
      * A phone position was read; [location]'s time is wall clock time. It is stored with the drive being recorded,
      * on the same time axis as its samples. Ignored if no drive is running or recording is disabled.
+     *
+     * @param measuredElapsedMs when the position was measured, on the [elapsedMs] clock; null = now.
      */
-    fun onLocation(location: DriveLocation) {
+    fun onLocation(location: DriveLocation, measuredElapsedMs: Long? = null) {
         if (!enabled) return
         val drive = current ?: return
-        val time = drive.timeAt(elapsedMs())
+        // The time it was measured: the system may hand positions over late.
+        val time = drive.timeAt(measuredElapsedMs ?: elapsedMs())
+        if (time < drive.firstMs) return // from before the drive
         // The car is not being read any more (parked, adapter silent): the route would go past the charts.
         if (time - drive.lastMs > MAX_LOCATION_AFTER_SAMPLE_MS) return
         drive.pendingLocations.add(location.copy(timeMs = time))

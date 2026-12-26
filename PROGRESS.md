@@ -491,9 +491,25 @@
 
 ### 3-29. 지도가 안 나온 원인과 "항상 허용" 권한 (2026-12-26, 코드 완료 / **실차 확인 전**)
 - **원인** (12-26 08:55 주행, DB의 위치 0건): 차 연결 이벤트로 트립 서비스가 **백그라운드에서 시작**돼서 시스템이 `Foreground service started from background can not have location/camera/microphone access`라고 경고했다. "앱 사용 중에만" 위치 권한은 화면에 보이거나 포그라운드에서 시작한 서비스에서만 쓸 수 있어서 GPS 값이 앱에 오지 않았고, 오류도 나지 않았다(`dashboard=hidden`, 화면은 7분 뒤 꺼짐). 3-27에서 적어 둔 위험이 그대로 일어났다.
-- **수정**: `ACCESS_BACKGROUND_LOCATION`을 매니페스트에 선언(앱 시작 때는 요청하지 않음). 설정 화면에 "Route recording" 줄 — 상태 `OFF`/`WHILE_IN_USE`/`ALWAYS`(`locationAccessOf`, `currentLocationAccess`)와 `ALWAYS`가 아닐 때 "Allow all the time" 버튼(정확한 위치가 없으면 그 권한 대화상자, 있으면 `ACCESS_BACKGROUND_LOCATION` 요청을 호출해 시스템의 위치 권한 화면을 바로 열고, 거기서 "Allow all the time"을 고른다. 처음에는 앱 정보 화면으로 보냈다가 찾기 어렵다는 지적으로 바꾸었다. 두 번 거부하거나 그 화면에서 그냥 나오면 시스템이 `USER_FIXED`로 표시하고 요청을 화면 없이 바로 거부한다(12-26 폰에서 버튼이 반응 없던 원인). 그때는 `shouldShowRequestPermissionRationale`이 false라 앱 정보 화면으로 보낸다) 설정 화면에서 "Record drives"의 하위 항목처럼 들여 쓰고, 기록이 꺼지면 흐려지며 버튼이 눌리지 않는다.. 돌아오면 `ON_RESUME`에서 다시 읽는다. 권한이 없어도 기록은 위치 없이 그대로 저장된다.
-- 테스트 14건을 별도 에이전트가 먼저 작성(전부 스텁의 `NotImplementedError`로 실패 확인), 구현 뒤 전체 1554건 통과, `compilePlayDebugKotlin` 성공.
-- **확인할 것**: 설치 뒤 설정에서 "항상 허용"을 한 번 하고, 화면을 끈 채 주행해서 그 드라이브에 위치가 저장되고 지도가 나오는지. 안 나오면 `adb logcat`에서 `can not have location`이 아직 뜨는지 본다. **Play 스토어 배포 시** 백그라운드 위치는 Play Console 선언과 심사가 필요하다.
+- **권한**: `ACCESS_BACKGROUND_LOCATION`을 매니페스트에 선언했다. 앱 시작 때는 요청하지 않는다.
+- **설정 화면 "Route recording" 줄**: "Record drives"의 하위 항목처럼 들여 쓰고, 기록이 꺼지면 흐려지며 버튼이 눌리지 않는다. 상태는 `OFF`/`WHILE_IN_USE`/`ALWAYS`(`locationAccessOf`, `currentLocationAccess`)와 폰의 위치 서비스(`locationServiceOn`)로 정하고, 화면에 돌아올 때마다 다시 읽는다(`rememberLocationStatus`).
+  - `ALWAYS`가 아니면 오른쪽 끝에 "Allow all the time" 버튼. 정확한 위치가 없으면 그 권한 대화상자를, 있으면 `ACCESS_BACKGROUND_LOCATION` 요청으로 시스템의 위치 권한 화면을 바로 연다.
+  - 두 번 거부하면(그 화면에서 그냥 나와도 거부로 센다) 시스템이 `USER_FIXED`로 표시하고 요청을 화면 없이 바로 거부한다(12-26 버튼이 반응 없던 원인). 결과가 0.5초 안에 거부로 오면 화면이 안 뜬 것으로 보고 앱 정보 화면과 "Permissions > Location > Allow all the time" 안내를 띄운다(`shouldOpenAppInfo`). 일반 앱은 권한 화면을 직접 열 수 없다(`ACTION_MANAGE_APP_PERMISSION`은 시스템 전용).
+  - 권한은 `ALWAYS`인데 위치 서비스가 꺼져 있으면 "Turn on location" 버튼(시스템 위치 설정).
+- 권한이 없어도 기록은 위치 없이 그대로 저장된다.
+- 테스트 14건을 별도 에이전트가 먼저 작성(전부 스텁의 `NotImplementedError`로 실패 확인), 구현 뒤 전체 1554건 통과.
+
+### 3-30. 경로 지도 리뷰 후 개선 (2026-12-26, 코드 완료 / **실기기 확인 전**)
+- **위치가 없는 드라이브의 안내 줄**(`routeHint`): 지도 자리에 이유를 한 줄 보여 준다. 권한이 `ALWAYS`가 아니면 "Settings > Route recording", 위치 서비스가 꺼져 있으면 켜라는 안내. 둘 다 괜찮은데 위치가 없으면(지도 기능 전 주행 등) 아무것도 보이지 않는다.
+- **GPS 측정 시각**: `Location.elapsedRealtimeNanos`(앱이 받은 시각이 아님)를 드라이브의 시간축으로 바꿔 저장한다(`DriveRecorder.onLocation(location, measuredElapsedMs)`). 드라이브 첫 샘플보다 이른 위치는 버리고, "마지막 샘플보다 10초 넘게 늦으면 버림"도 측정 시각으로 판단한다.
+- **지도 성능**: 차트를 터치할 때는 마커만 옮기고, 경로 선은 위치 목록이 바뀔 때만 다시 만든다.
+- **OSM 출처 표기**: 지도 오른쪽 아래에 "© OpenStreetMap contributors"(ODbL 라이선스 조건).
+- 테스트 33건을 별도 에이전트가 먼저 작성(25건이 스텁 또는 옛 동작 때문에 실패, 8건은 옛 동작이 이미 만족), 구현 뒤 전체 1587건 통과, `compilePlayDebugKotlin` 성공. 지도 그리기와 설정·상세 화면 연결은 자동 테스트 없음.
+- **확인할 것**: 설치 뒤 설정에서 "항상 허용"을 한 번 하고, 화면을 끈 채 주행해서 그 드라이브에 위치가 저장되고 지도가 나오는지. 안 나오면 `adb logcat`에서 `can not have location`이 아직 뜨는지 본다. 차트를 끌 때 지도가 버벅이지 않는지, 출처 글씨가 보이는지.
+- **Play 스토어 출시 때 할 일**(아직 안 함):
+  - 백그라운드 위치는 Play Console 권한 선언과 심사(앱의 핵심 기능임을 설명하는 영상 등)가 필요하다.
+  - 데이터 보안 섹션에 위치 수집(기기에만 저장, 공유 안 함)을 신고한다.
+  - OSM 공식 타일 서버는 사용자가 많은 앱이 쓰면 안 된다(OSM 타일 이용 정책). 다른 타일 제공자를 정해야 한다(API 키·비용 결정 필요).
 
 ---
 
