@@ -53,6 +53,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -62,7 +63,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelStore
@@ -233,7 +236,7 @@ fun DriveDetailScreen(viewModel: DriveDetailViewModel, onBack: () -> Unit) {
                     }
                 }
                 SelectionBar(state.selectedElapsedMs, charts.durationMs, state.drive?.startedAtMs, state.exporting)
-                if (state.zoomed) ZoomBar(state.visibleStartMs, state.visibleEndMs, viewModel::resetZoom)
+                ZoomBar(state.zoomed, state.visibleStartMs, state.visibleEndMs, viewModel::resetZoom)
                 state.error?.let { Text(it, color = Color(0xFFEF9A9A), fontSize = 13.sp, modifier = Modifier.padding(16.dp)) }
                 LazyColumn(
                     modifier = Modifier.weight(1f).navigationBarsPadding(),
@@ -309,7 +312,8 @@ fun ConfirmDeleteDialog(count: Int, onConfirm: () -> Unit, onDismiss: () -> Unit
 private fun SelectionBar(selectedMs: Long?, durationMs: Long, startedAtMs: Long?, exporting: Boolean) {
     val text = when {
         exporting -> "Exporting…"
-        selectedMs == null -> "Touch a chart to read the values, pinch to zoom · ${elapsed(durationMs)} in total"
+        // The total first: it is what an ellipsis must not take away on a narrow screen.
+        selectedMs == null -> "${elapsed(durationMs)} total · Touch to read values · pinch to zoom"
         else -> {
             val clock = startedAtMs?.let { " · " + CLOCK.format(Instant.ofEpochMilli(it + selectedMs).atZone(ZoneId.systemDefault())) }
             "${elapsed(selectedMs)}${clock.orEmpty()}"
@@ -320,25 +324,46 @@ private fun SelectionBar(selectedMs: Long?, durationMs: Long, startedAtMs: Long?
         color = if (selectedMs == null) Color.Gray else CursorColor,
         fontSize = 13.sp,
         fontWeight = FontWeight.Bold,
+        // One line always: a text that wraps in one state and not in the other moves the map and the charts
+        // below at every touch.
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
     )
 }
 
-/** What part of the drive is shown while zoomed, and the way back to all of it. */
+/**
+ * What part of the drive is shown while zoomed, and the way back to all of it. Laid out also while not zoomed, only
+ * hidden, so that its row has the same height in both states at any font size: a pinch does not move the map and
+ * the charts below.
+ */
 @Composable
-private fun ZoomBar(startMs: Long, endMs: Long, onShowAll: () -> Unit) {
+private fun ZoomBar(zoomed: Boolean, startMs: Long, endMs: Long, onShowAll: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, bottom = 2.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (zoomed) 1f else 0f)
+            .then(if (zoomed) Modifier else Modifier.clearAndSetSemantics {})
+            .padding(start = 16.dp, end = 8.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("Zoomed: ${elapsed(startMs)} – ${elapsed(endMs)}", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        Text(
+            "Zoomed: ${elapsed(startMs)} – ${elapsed(endMs)}",
+            color = Color.Gray,
+            fontSize = 12.sp,
+            // One line: a second one would make the row taller than while not zoomed.
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
         // Not a TextButton: its 40dp minimum height pushed the line away from the one above.
         Text(
             "Show all",
             color = CursorColor,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.clickable(onClick = onShowAll).padding(horizontal = 8.dp, vertical = 6.dp)
+            maxLines = 1,
+            modifier = Modifier.clickable(enabled = zoomed, onClick = onShowAll).padding(horizontal = 8.dp, vertical = 6.dp)
         )
     }
 }
