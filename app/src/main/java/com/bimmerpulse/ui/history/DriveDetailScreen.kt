@@ -201,7 +201,8 @@ fun DriveDetailScreen(viewModel: DriveDetailViewModel, onBack: () -> Unit) {
                 if (state.locations.isNotEmpty()) {
                     DriveRouteMap(
                         state.locations, state.selectedLocation,
-                        Modifier.weight(0.6f).heightIn(max = 220.dp).padding(horizontal = 16.dp, vertical = 4.dp)
+                        Modifier.weight(0.6f).heightIn(max = 220.dp).padding(horizontal = 16.dp, vertical = 4.dp),
+                        heading = state.selectedHeading
                     )
                 } else {
                     // Instead of the map: why there is none, if the user can change it now.

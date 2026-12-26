@@ -1,7 +1,11 @@
 package com.bimmerpulse.ui.history
 
+import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
+import android.graphics.ColorFilter
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
@@ -53,11 +57,17 @@ private const val POSITION_HALO_DP = 28f
 
 /**
  * The route of a drive as a line on the map, and a marker at [selected] (the position at the touched time of the
- * charts). The view fits the route when it first has one; later positions of a drive that is still recorded extend
- * the line without moving the view.
+ * charts): an arrow pointing the way the car went ([heading], degrees clockwise from north) or, if that is not
+ * known, a dot. The view fits the route when it first has one; later positions of a drive that is still recorded
+ * extend the line without moving the view.
  */
 @Composable
-fun DriveRouteMap(locations: List<DriveLocation>, selected: DriveLocation?, modifier: Modifier = Modifier) {
+fun DriveRouteMap(
+    locations: List<DriveLocation>,
+    selected: DriveLocation?,
+    modifier: Modifier = Modifier,
+    heading: Float? = null
+) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val state = remember { MapState() }
@@ -118,15 +128,25 @@ fun DriveRouteMap(locations: List<DriveLocation>, selected: DriveLocation?, modi
                     if (marker != null) {
                         view.overlays.remove(marker)
                         state.marker = null
+                        state.markerIsArrow = null
                     }
                 } else {
                     val point = GeoPoint(selected.latitude, selected.longitude)
                     val m = marker ?: Marker(view).apply {
-                        icon = positionIcon(view.resources.displayMetrics.density)
                         setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                         setInfoWindow(null)
                     }.also { view.overlays.add(it); state.marker = it }
                     m.position = point
+                    // The icon is made again only when it changes between the arrow and the dot. A new marker comes
+                    // with osmdroid's own pin (never null), and markerIsArrow is null then: it gets ours.
+                    val arrow = heading != null
+                    if (state.markerIsArrow != arrow) {
+                        val dp = view.resources.displayMetrics.density
+                        m.icon = if (arrow) ArrowDrawable(dp) else positionIcon(dp)
+                        state.markerIsArrow = arrow
+                    }
+                    // osmdroid draws a marker turned counter-clockwise by its rotation; the heading is clockwise.
+                    m.rotation = -(heading ?: 0f)
                 }
                 view.invalidate()
             }
@@ -203,6 +223,8 @@ private class MapState {
     var line: Polyline? = null
     var casing: Polyline? = null
     var marker: Marker? = null
+    /** What [marker]'s icon is: the arrow, the dot, or null while there is no marker (or it has osmdroid's pin). */
+    var markerIsArrow: Boolean? = null
     var dot: Marker? = null
     var fitted = false
 
@@ -227,6 +249,52 @@ private fun positionIcon(dp: Float): Drawable {
     }
     val inset = ((POSITION_HALO_DP - POSITION_DOT_DP) / 2 * dp).toInt()
     return LayerDrawable(arrayOf(halo, dot)).apply { setLayerInset(1, inset, inset, inset, inset) }
+}
+
+/**
+ * The selected position with a direction: a navigation arrow pointing up (north), with the halo of the dot. The
+ * marker is rotated to the heading.
+ */
+private class ArrowDrawable(dp: Float) : Drawable() {
+    private val size = (POSITION_HALO_DP * dp).toInt()
+    private val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AndroidColor.argb(0x40, 0x0A, 0x3D, 0x91)
+    }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = POSITION_COLOR }
+    private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AndroidColor.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = POSITION_RING_DP * dp
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val arrow = Path().apply {
+        // Tip, right wing, notch, left wing: on a unit square, scaled in draw().
+        moveTo(0.5f, 0.15f)
+        lineTo(0.78f, 0.80f)
+        lineTo(0.5f, 0.64f)
+        lineTo(0.22f, 0.80f)
+        close()
+    }
+    private val scaled = Path()
+    private val matrix = android.graphics.Matrix()
+
+    override fun getIntrinsicWidth() = size
+    override fun getIntrinsicHeight() = size
+
+    override fun draw(canvas: Canvas) {
+        val b = bounds
+        canvas.drawCircle(b.exactCenterX(), b.exactCenterY(), minOf(b.width(), b.height()) / 2f, halo)
+        matrix.setScale(b.width().toFloat(), b.height().toFloat())
+        matrix.postTranslate(b.left.toFloat(), b.top.toFloat())
+        arrow.transform(matrix, scaled)
+        canvas.drawPath(scaled, fill)
+        canvas.drawPath(scaled, outline)
+    }
+
+    override fun setAlpha(alpha: Int) = Unit
+    override fun setColorFilter(colorFilter: ColorFilter?) = Unit
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
 
 private fun BoundingBox.containsAll(points: List<GeoPoint>) =

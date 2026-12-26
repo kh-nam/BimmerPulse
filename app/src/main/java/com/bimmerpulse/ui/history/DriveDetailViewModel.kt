@@ -7,6 +7,7 @@ import com.bimmerpulse.data.drive.DriveInfo
 import com.bimmerpulse.data.drive.DriveLocation
 import com.bimmerpulse.data.drive.DriveStore
 import com.bimmerpulse.data.drive.buildDriveCharts
+import com.bimmerpulse.data.drive.headingAt
 import com.bimmerpulse.data.drive.locationAt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -46,6 +47,14 @@ data class DriveDetailUiState(
             val start = drive?.startedAtMs ?: return null
             val selected = selectedElapsedMs ?: return null
             return locationAt(locations, start + selected)
+        }
+
+    /** The direction of travel at the touched time (see headingAt); null if unknown or nothing is touched. */
+    val selectedHeading: Float?
+        get() {
+            val start = drive?.startedAtMs ?: return null
+            val selected = selectedElapsedMs ?: return null
+            return headingAt(locations, start + selected)
         }
 
     /** Start of the time range the charts show; 0 when the whole drive is shown. */
