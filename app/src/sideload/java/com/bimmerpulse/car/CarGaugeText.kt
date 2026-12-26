@@ -2,6 +2,7 @@ package com.bimmerpulse.car
 
 import com.bimmerpulse.domain.model.AlertLevel
 import com.bimmerpulse.domain.model.StopReason
+import com.bimmerpulse.domain.model.UnitSettings
 import com.bimmerpulse.ui.dashboard.DashboardStatus
 import com.bimmerpulse.ui.dashboard.DashboardUiState
 import com.bimmerpulse.ui.dashboard.alertText
@@ -28,13 +29,13 @@ enum class GaugeTone { NORMAL, WARNING, CRITICAL }
 private const val NO_VALUE = "--"
 private const val RPM_UNIT = "rpm"
 
-/** The RPM gauge text for the current dashboard state. */
-fun carGaugeText(state: DashboardUiState): CarGaugeText {
+/** The RPM gauge text for the current dashboard state; alert values are in the [units] chosen on the phone. */
+fun carGaugeText(state: DashboardUiState, units: UnitSettings): CarGaugeText {
     val rpm = state.metrics.rpm?.roundToLong()?.toString() ?: NO_VALUE
     return when (val status = state.status) {
         DashboardStatus.Live -> {
             val alert = state.alerts.maxByOrNull { it.level }
-            CarGaugeText(rpm, RPM_UNIT, alert?.let { alertText(it, state.metrics) }, toneOf(alert?.level))
+            CarGaugeText(rpm, RPM_UNIT, alert?.let { alertText(it, state.metrics, units) }, toneOf(alert?.level))
         }
         // The last values stay meaningful for a moment while the link comes back.
         DashboardStatus.Reconnecting -> CarGaugeText(rpm, RPM_UNIT, "Reconnecting…")

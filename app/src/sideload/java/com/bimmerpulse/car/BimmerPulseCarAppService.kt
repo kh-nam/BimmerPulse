@@ -12,6 +12,8 @@ import androidx.car.app.validation.HostValidator
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.bimmerpulse.BimmerPulseApplication
+import com.bimmerpulse.domain.model.UnitSettings
+import kotlinx.coroutines.flow.Flow
 import com.bimmerpulse.data.logging.LogType
 
 /**
@@ -36,7 +38,8 @@ class BimmerPulseCarAppService : CarAppService() {
         val feed = CarGaugeFeed.get(app)
         val log: (String) -> Unit = { app.sessionLogger.log(LogType.NOTE, it) }
         val cluster = sessionInfo.displayType == SessionInfo.DISPLAY_TYPE_CLUSTER
-        val session = if (cluster) ClusterSession(feed) else MainSession(feed, log)
+        val units = app.unitSettingsRepository.units
+        val session = if (cluster) ClusterSession(feed, units) else MainSession(feed, units, log)
         session.logLifecycle(if (cluster) "cluster" else "main", log)
         return session
     }
@@ -61,13 +64,17 @@ private fun Session.pollWhileStarted(feed: CarGaugeFeed) {
     })
 }
 
-private class MainSession(private val feed: CarGaugeFeed, private val log: (String) -> Unit) : Session() {
+private class MainSession(
+    private val feed: CarGaugeFeed,
+    private val units: Flow<UnitSettings>,
+    private val log: (String) -> Unit
+) : Session() {
 
     override fun onCreateScreen(intent: Intent): Screen {
         val navigation = carContext.getCarService(NavigationManager::class.java)
         val toggle = ClusterToggle(navigationStarted = navigation::navigationStarted, navigationEnded = navigation::navigationEnded)
         val memory = ClusterMemory.get(carContext)
-        val screen = GaugeScreen(carContext, feed, toggle, onUserToggled = { on ->
+        val screen = GaugeScreen(carContext, feed, units, toggle, onUserToggled = { on ->
             memory.onUserChanged(on)
             log("car cluster switch: ${if (on) "on" else "off"} (button)")
         })
@@ -97,10 +104,10 @@ private class MainSession(private val feed: CarGaugeFeed, private val log: (Stri
     }
 }
 
-private class ClusterSession(private val feed: CarGaugeFeed) : Session() {
+private class ClusterSession(private val feed: CarGaugeFeed, private val units: Flow<UnitSettings>) : Session() {
 
     override fun onCreateScreen(intent: Intent): Screen {
         pollWhileStarted(feed)
-        return GaugeScreen(carContext, feed, clusterToggle = null)
+        return GaugeScreen(carContext, feed, units, clusterToggle = null)
     }
 }

@@ -8,7 +8,10 @@ import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.Template
 import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.lifecycle.lifecycleScope
+import com.bimmerpulse.domain.model.UnitSettings
 import com.bimmerpulse.ui.dashboard.DashboardStatus
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -17,11 +20,13 @@ import kotlinx.coroutines.launch
  * The one car screen: the RPM gauge drawn on the navigation Surface. [clusterToggle] is the main display's
  * "show on cluster" switch; the cluster screen has none (the cluster takes no input).
  *
+ * @param units the units chosen on the phone; nothing is drawn before they are read (the gauge stays "--").
  * @param onUserToggled called with the new state after the user pressed that switch.
  */
 class GaugeScreen(
     carContext: CarContext,
     private val feed: CarGaugeFeed,
+    units: Flow<UnitSettings>,
     private val clusterToggle: ClusterToggle?,
     private val onUserToggled: (Boolean) -> Unit = {}
 ) : Screen(carContext) {
@@ -31,7 +36,8 @@ class GaugeScreen(
     init {
         carContext.getCarService(AppManager::class.java).setSurfaceCallback(renderer)
         lifecycleScope.launch {
-            feed.uiState.collect { renderer.show(carGaugeText(it), it.metrics.rpm) }
+            combine(feed.uiState, units) { state, chosen -> carGaugeText(state, chosen) to state.metrics.rpm }
+                .collect { (text, rpm) -> renderer.show(text, rpm) }
         }
         // The template only changes with the Retry action; refreshing it for every value would hit the host's quota.
         lifecycleScope.launch {

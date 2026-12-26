@@ -5,8 +5,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -17,19 +17,17 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -38,16 +36,18 @@ import com.bimmerpulse.domain.model.PressureUnit
 import com.bimmerpulse.domain.model.SpeedUnit
 import com.bimmerpulse.domain.model.TemperatureUnit
 import com.bimmerpulse.domain.model.UnitSettings
+import com.bimmerpulse.ui.common.LocalUnits
+import com.bimmerpulse.ui.dashboard.DashboardColors
 
 private val DarkBackground = Color(0xFF121212)
-private val CardBackground = Color(0xFF1E1E1E)
-private val BmwBlue = Color(0xFF0066B1)
+private val SWITCH_WIDTH = 160.dp
 
 /** The units the values are shown in: one card per kind of value, with its choices to pick from. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UnitsScreen(viewModel: UnitsViewModel, onBack: () -> Unit) {
-    val units by viewModel.units.collectAsState()
+    // Only shown once the saved units are read (MainActivity waits for them).
+    val units = LocalUnits.current
     Scaffold(
         topBar = {
             TopAppBar(
@@ -87,6 +87,8 @@ fun UnitsScreen(viewModel: UnitsViewModel, onBack: () -> Unit) {
 internal fun UnitSettings.summary(): String =
     listOf(pressure.symbol, temperature.symbol, speed.symbol, distance.symbol).joinToString(" · ")
 
+/** One kind of value: its name, and a switch between the units like the Gauge / Tile one of the layout editor. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun <T> UnitCard(
     title: String,
@@ -96,29 +98,35 @@ private fun <T> UnitCard(
     onSelect: (T) -> Unit
 ) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = CardBackground),
+        colors = CardDefaults.cardColors(containerColor = DashboardColors.card),
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(vertical = 8.dp)) {
-            Text(
-                title, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)
-            )
-            options.forEach { option ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .selectable(selected = option == selected, role = Role.RadioButton) { onSelect(option) }
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RadioButton(
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(title, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
+            // The same width for every card, so the switches line up whatever the symbols are.
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.width(SWITCH_WIDTH)) {
+                options.forEachIndexed { index, option ->
+                    SegmentedButton(
                         selected = option == selected,
-                        onClick = null, // the whole row selects
-                        colors = RadioButtonDefaults.colors(selectedColor = BmwBlue, unselectedColor = Color.Gray)
-                    )
-                    Text(symbol(option), color = Color.White, fontSize = 15.sp, modifier = Modifier.padding(start = 12.dp))
+                        onClick = { onSelect(option) },
+                        shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = DashboardColors.bmwBlue,
+                            activeContentColor = Color.White,
+                            activeBorderColor = DashboardColors.bmwBlue,
+                            inactiveContainerColor = DashboardColors.card,
+                            inactiveContentColor = DashboardColors.label,
+                            inactiveBorderColor = DashboardColors.track
+                        ),
+                        icon = {}
+                    ) {
+                        Text(symbol(option), fontSize = 12.sp)
+                    }
                 }
             }
         }

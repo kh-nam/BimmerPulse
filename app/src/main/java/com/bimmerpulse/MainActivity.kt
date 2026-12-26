@@ -211,8 +211,10 @@ class MainActivity : ComponentActivity() {
             }
             // Where the OBD adapter picker was opened from, so Back returns there.
             var pickerFromSettings by rememberSaveable { mutableStateOf(false) }
-            val units by unitsViewModel.units.collectAsState()
-            CompositionLocalProvider(LocalUnits provides units) {
+            // No screen is drawn before the saved units are read (a few ms at start), so no value shows in the default
+            // units first and then changes.
+            val units = unitsViewModel.units.collectAsState().value
+            if (units != null) CompositionLocalProvider(LocalUnits provides units) {
                 when (screen) {
                     // Back on the dashboard is left to the system: it is the start screen.
                     Screen.DASHBOARD -> {

@@ -15,9 +15,9 @@ import kotlinx.coroutines.launch
 
 /** The unit choices of the Settings screen and the units every screen shows its values in. */
 class UnitsViewModel(private val repository: UnitSettingsRepository) : ViewModel() {
-    /** [UnitSettings] defaults until the saved choices are read; then follows the repository. */
-    val units: StateFlow<UnitSettings> =
-        repository.units.stateIn(viewModelScope, SharingStarted.Eagerly, UnitSettings())
+    /** Null until the saved choices are read; then follows the repository. */
+    val units: StateFlow<UnitSettings?> =
+        repository.units.stateIn<UnitSettings?>(viewModelScope, SharingStarted.Eagerly, null)
 
     fun setPressure(unit: PressureUnit) {
         viewModelScope.launch { repository.setPressure(unit) }

@@ -457,7 +457,7 @@ private fun AlertCard(alert: DashboardAlert, metrics: SensorMetrics) {
 internal fun alertText(
     alert: DashboardAlert,
     metrics: SensorMetrics,
-    units: UnitSettings = UnitSettings()
+    units: UnitSettings
 ): String = when (alert.kind) {
     AlertKind.COOLANT_HOT ->
         if (alert.level == AlertLevel.CRITICAL) "Coolant very hot: ${coolantText(metrics, units)} - stop safely"

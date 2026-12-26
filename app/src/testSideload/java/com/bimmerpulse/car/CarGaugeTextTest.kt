@@ -2,6 +2,7 @@ package com.bimmerpulse.car
 
 import com.bimmerpulse.domain.model.SensorMetrics
 import com.bimmerpulse.domain.model.StopReason
+import com.bimmerpulse.domain.model.UnitSettings
 import com.bimmerpulse.ui.dashboard.DashboardStatus
 import com.bimmerpulse.ui.dashboard.DashboardUiState
 import org.junit.Assert.assertEquals
@@ -29,7 +30,7 @@ class CarGaugeTextTest {
     // Requirement 1
     @Test
     fun `live with rpm shows the rounded rpm, unit rpm and no caption`() {
-        val text = carGaugeText(state(DashboardStatus.Live, rpm = 2350.6))
+        val text = carGaugeText(state(DashboardStatus.Live, rpm = 2350.6), UnitSettings())
 
         assertEquals("2351", text.value)
         assertEquals("rpm", text.unit)
@@ -39,20 +40,20 @@ class CarGaugeTextTest {
     // Requirement 1
     @Test
     fun `live rounds down below the half`() {
-        assertEquals("2350", carGaugeText(state(DashboardStatus.Live, rpm = 2350.4)).value)
+        assertEquals("2350", carGaugeText(state(DashboardStatus.Live, rpm = 2350.4), UnitSettings()).value)
     }
 
     // Requirement 1
     @Test
     fun `live rpm has no digit grouping`() {
-        assertEquals("6500", carGaugeText(state(DashboardStatus.Live, rpm = 6500.0)).value)
-        assertEquals("12000", carGaugeText(state(DashboardStatus.Live, rpm = 12000.0)).value)
+        assertEquals("6500", carGaugeText(state(DashboardStatus.Live, rpm = 6500.0), UnitSettings()).value)
+        assertEquals("12000", carGaugeText(state(DashboardStatus.Live, rpm = 12000.0), UnitSettings()).value)
     }
 
     // Requirement 2
     @Test
     fun `live without rpm yet shows dashes`() {
-        val text = carGaugeText(state(DashboardStatus.Live, rpm = null))
+        val text = carGaugeText(state(DashboardStatus.Live, rpm = null), UnitSettings())
 
         assertEquals("--", text.value)
         assertEquals("rpm", text.unit)
@@ -61,7 +62,7 @@ class CarGaugeTextTest {
     // Requirement 3
     @Test
     fun `idle shows dashes and a not connected caption`() {
-        val text = carGaugeText(state(DashboardStatus.Idle))
+        val text = carGaugeText(state(DashboardStatus.Idle), UnitSettings())
 
         assertEquals("--", text.value)
         assertCaption(text, "connect")
@@ -70,7 +71,7 @@ class CarGaugeTextTest {
     // Requirement 4
     @Test
     fun `starting shows dashes and a starting caption`() {
-        val text = carGaugeText(state(DashboardStatus.Starting))
+        val text = carGaugeText(state(DashboardStatus.Starting), UnitSettings())
 
         assertEquals("--", text.value)
         assertCaption(text, "start")
@@ -79,7 +80,7 @@ class CarGaugeTextTest {
     // Requirement 5
     @Test
     fun `reconnecting keeps the last rpm and shows a reconnecting caption`() {
-        val text = carGaugeText(state(DashboardStatus.Reconnecting, rpm = 2350.6))
+        val text = carGaugeText(state(DashboardStatus.Reconnecting, rpm = 2350.6), UnitSettings())
 
         assertEquals("2351", text.value)
         assertCaption(text, "reconnect")
@@ -89,7 +90,7 @@ class CarGaugeTextTest {
     @Test
     fun `each stop reason has its own caption`() {
         val captions = StopReason.values().map { reason ->
-            assertCaption(carGaugeText(state(DashboardStatus.Stopped(reason), rpm = 900.0)))
+            assertCaption(carGaugeText(state(DashboardStatus.Stopped(reason), rpm = 900.0), UnitSettings()))
         }
 
         assertEquals(3, captions.size)
@@ -107,8 +108,8 @@ class CarGaugeTextTest {
         ) + StopReason.values().map { DashboardStatus.Stopped(it) }
 
         statuses.forEach { status ->
-            assertEquals("$status with rpm", "rpm", carGaugeText(state(status, rpm = 1000.0)).unit)
-            assertEquals("$status without rpm", "rpm", carGaugeText(state(status, rpm = null)).unit)
+            assertEquals("$status with rpm", "rpm", carGaugeText(state(status, rpm = 1000.0), UnitSettings()).unit)
+            assertEquals("$status without rpm", "rpm", carGaugeText(state(status, rpm = null), UnitSettings()).unit)
         }
     }
 }

@@ -5,6 +5,7 @@ import com.bimmerpulse.domain.model.AlertLevel
 import com.bimmerpulse.domain.model.DashboardAlert
 import com.bimmerpulse.domain.model.SensorMetrics
 import com.bimmerpulse.domain.model.StopReason
+import com.bimmerpulse.domain.model.UnitSettings
 import com.bimmerpulse.ui.dashboard.DashboardStatus
 import com.bimmerpulse.ui.dashboard.DashboardUiState
 import org.junit.Assert.assertEquals
@@ -35,7 +36,7 @@ class CarGaugeAlertTest {
     )
 
     private fun gauge(status: DashboardStatus, vararg alerts: DashboardAlert, rpm: Double? = 2350.0) =
-        carGaugeText(DashboardUiState(status = status, metrics = SensorMetrics(rpm = rpm), alerts = alerts.toList()))
+        carGaugeText(DashboardUiState(status = status, metrics = SensorMetrics(rpm = rpm), alerts = alerts.toList()), UnitSettings())
 
     private fun live(vararg alerts: DashboardAlert, rpm: Double? = 2350.0) =
         gauge(DashboardStatus.Live, *alerts, rpm = rpm)
